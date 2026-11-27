@@ -311,19 +311,40 @@ def _near(tokens: list[str], lo: int, hi: int, pred) -> list[tuple[int, str]]:
 
 def _find_rate(tokens, spans, loose: bool) -> Optional[NumSpan]:
     free = [s for s in spans if s.tag is None]
+    if has_no(tokens):
+        free = free[::-1]  # "800 nahi, 900" -> the last number is the one meant
+    best, best_score = None, 0
     for s in free:
-        ctx = _near(tokens, s.start - 2, s.end + 2, lambda t: t in MONEY or _unit_of(t))
-        if ctx:
-            return s
+        if s.value < 10:  # "ಒಂದು ದಿನಕ್ಕೆ" = "one day", never a wage
+            continue
+        money = _near(tokens, s.start - 2, s.end + 2, lambda t: t in MONEY)
+        unit = _near(tokens, s.start - 2, s.end + 2, lambda t: _unit_of(t) is not None)
+        score = 2 if money else (1 if unit else 0)
+        if score > best_score:
+            best, best_score = s, score
+    if best:
+        return best
     if loose and free:
         return free[0]
     big = [s for s in free if s.value >= 100]
     return big[0] if big else None
 
 
+_PAY_CONTEXT_NEXT = {"me", "mein", "mai", "में", "ko", "को"}
+
+
+def _is_pay_context_unit(tokens: list[str], i: int) -> bool:
+    """'har hafte', 'hafte me shanivaar ko' — the unit word describes when pay happens."""
+    prv = tokens[i - 1] if i > 0 else ""
+    nxt = tokens[i + 1:i + 3]
+    return (prv in EVERY or (nxt[:1] and nxt[0] in _PAY_CONTEXT_NEXT)
+            or any(_weekday_of(t) for t in nxt[:1]))
+
+
 def _find_unit(tokens, rate_span: Optional[NumSpan], loose: bool) -> Optional[str]:
     if rate_span:
-        cands = _near(tokens, rate_span.start - 2, rate_span.end + 3, _unit_of)
+        cands = [c for c in _near(tokens, rate_span.start - 2, rate_span.end + 3, _unit_of)
+                 if not _is_pay_context_unit(tokens, c[0])]
         if cands:
             mid = rate_span.start
             _, tok = min(cands, key=lambda c: abs(c[0] - mid))
@@ -343,7 +364,16 @@ def _find_unit(tokens, rate_span: Optional[NumSpan], loose: bool) -> Optional[st
     return None
 
 
-def _find_pay_schedule(tokens, loose: bool) -> Optional[str]:
+def _rate_unit_index(tokens, spans) -> Optional[int]:
+    rate = _find_rate(tokens, spans, loose=False)
+    if not rate:
+        return None
+    cands = [c for c in _near(tokens, rate.start - 2, rate.end + 3, _unit_of)
+             if not _is_pay_context_unit(tokens, c[0])]
+    return min(cands, key=lambda c: abs(c[0] - rate.start))[0] if cands else None
+
+
+def _find_pay_schedule(tokens, loose: bool, spans=()) -> Optional[str]:
     for i, tok in enumerate(tokens):
         day = _weekday_of(tok)
         if not day:
@@ -352,12 +382,14 @@ def _find_pay_schedule(tokens, loose: bool) -> Optional[str]:
         window = tokens[i + 1:i + 4]
         starts = (any(t in FROM_MARKER for t in tokens[i + 1:i + 2]) or prv in ("from", "starting")
                   or tok.endswith(_KANNADA_FROM_SUFFIX))
-        if prv in EVERY or any(t in PAY_WORDS for t in window) or (loose and not starts):
+        every_week = _unit_of(prv) == "week"  # "har hafte shanivaar ko"
+        if prv in EVERY or every_week or any(t in PAY_WORDS for t in window) or (loose and not starts):
             return f"weekly_{day}"
     pay_idx = [i for i, t in enumerate(tokens) if t in PAY_WORDS]
+    rate_unit_at = None if loose else _rate_unit_index(tokens, list(spans))
     for i, tok in enumerate(tokens):
         unit = _unit_of(tok)
-        if unit not in ("day", "month"):
+        if unit not in ("day", "month") or i == rate_unit_at:
             continue
         near_pay = any(abs(i - p) <= 2 for p in pay_idx)
         every = i > 0 and tokens[i - 1] in EVERY
@@ -383,14 +415,22 @@ def _find_start(tokens, loose: bool) -> Optional[str]:
     return None
 
 
-def _find_hours(spans, loose: bool) -> Optional[int]:
+_RANGE_WORDS = {"se", "से", "to", "tak", "तक", "ರಿಂದ", "ಇಂದ"}
+
+
+def _find_hours(tokens, spans, loose: bool) -> Optional[int]:
     for s in spans:
         if s.tag == "hours" and 1 <= s.value <= 24:
+            # "8 se 10 ghante" is a range, not a number of hours
+            if s.start >= 2 and tokens[s.start - 1] in _RANGE_WORDS and _number_value(tokens[s.start - 2]) is not None:
+                return None
             return s.value
     if loose:
-        for s in spans:
-            if 1 <= s.value <= 24:
-                return s.value
+        cands = [s for s in spans if s.tag != "late"]
+        if has_no(tokens):
+            cands = cands[-1:]
+        if len(cands) == 1 and 1 <= cands[0].value <= 24:
+            return cands[0].value
     return None
 
 
@@ -402,7 +442,7 @@ def _find_food(tokens, loose: bool) -> Optional[bool]:
         return False
     if any(t in FOOD_POSITIVE for t in tokens) or has_yes(tokens):
         return True
-    return True if (loose and mentions_food) else None
+    return None  # "khana khud lana hoga" etc. — not a clear yes; ask again
 
 
 def _find_late(tokens, spans, loose: bool) -> Optional[int]:
@@ -410,9 +450,9 @@ def _find_late(tokens, spans, loose: bool) -> Optional[int]:
         if s.tag == "late":
             return s.value
     if loose:
-        for s in spans:
-            if s.tag != "hours":
-                return s.value
+        cands = [s for s in spans if s.tag != "hours"]
+        if cands:
+            return (cands[-1] if has_no(tokens) else cands[0]).value
         if has_no(tokens) or any(t in ZERO_WORDS for t in tokens):
             return 0
         return None
@@ -441,9 +481,9 @@ def parse_terms(text: str, expected_field: Optional[str] = None) -> dict:
         elif field == "unit":
             value = _find_unit(tokens, rate_span, loose)
         elif field == "pay_schedule":
-            value = _find_pay_schedule(tokens, loose)
+            value = _find_pay_schedule(tokens, loose, spans)
         elif field == "work_hours":
-            value = _find_hours(spans, loose)
+            value = _find_hours(tokens, spans, loose)
         elif field == "food_included":
             value = _find_food(tokens, loose)
         elif field == "late_penalty_per_day":
