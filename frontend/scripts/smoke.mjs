@@ -23,6 +23,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const STUB_PORT = 8787;
 
+// Point the live passes at a real backend instead of the stub:
+//   GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
+const EXTERNAL_BASE = process.env.GAWAH_API_BASE?.replace(/\/$/, "") ?? null;
+
 // ---- environment -------------------------------------------------------------
 
 function installDom() {
@@ -350,43 +354,78 @@ async function walk({ label, useMock, apiBase, voice }) {
   return failures;
 }
 
+// ---- making a sealed deal over HTTP -------------------------------------------
+
+const ANSWER_FOR = {
+  rate: "800 rupaye",
+  unit: "roz",
+  pay_schedule: "har shanivaar",
+  work_hours: "8 ghante",
+  food_included: "haan khana milega",
+  late_penalty_per_day: "50 rupaye roz",
+  start_date: "kal se",
+};
+
+async function post(base, path, body) {
+  const response = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(`POST ${path} -> ${response.status} ${JSON.stringify(payload)}`);
+  }
+  return payload;
+}
+
+/** Walks a deal from creation to sealed, entirely through the contract. */
+async function sealADeal(base) {
+  const deal = await post(base, "/deals", {
+    name_a: "Suresh",
+    lang_a: "hi",
+    name_b: "Raju",
+    lang_b: "kn",
+  });
+  const id = deal.id;
+
+  await post(base, `/deals/${id}/consent`, { party: "a", transcript: "haan" });
+  await post(base, `/deals/${id}/consent`, { party: "b", transcript: "houdu" });
+
+  let { next_question: question } = await post(base, `/deals/${id}/utterance`, {
+    party: "a",
+    transcript: "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
+    mode: "initial",
+    expected_field: null,
+  });
+
+  for (let i = 0; i < 8 && question; i += 1) {
+    const answer = ANSWER_FOR[question.field];
+    if (!answer) throw new Error(`no scripted answer for "${question.field}"`);
+    ({ next_question: question } = await post(base, `/deals/${id}/utterance`, {
+      party: "a",
+      transcript: answer,
+      mode: "answer",
+      expected_field: question.field,
+    }));
+  }
+  if (question) throw new Error("the deal never ran out of gap questions");
+
+  await post(base, `/deals/${id}/confirm`, { party: "a", transcript: "haan" });
+  await post(base, `/deals/${id}/confirm`, { party: "b", transcript: "houdu" });
+  await post(base, `/deals/${id}/seal`, {});
+  return id;
+}
+
 // ---- the QR scan --------------------------------------------------------------
 
 /** Someone scans the code on the sealed screen: no file, just /verify?id=... */
-async function scanTheQr() {
+async function scanTheQr(apiBase) {
   console.log("\n— scanning the sealed deal's QR code");
 
-  // A sealed deal to point at, made through the same mock store the stub serves.
-  const id = await (async () => {
-    const deal = await mocks.mockApi.createDeal({
-      name_a: "Suresh",
-      lang_a: "hi",
-      name_b: "Raju",
-      lang_b: "kn",
-    });
-    await mocks.mockApi.consent(deal.id, "a", "haan");
-    await mocks.mockApi.consent(deal.id, "b", "houdu");
-    await mocks.mockApi.utterance(
-      deal.id,
-      "a",
-      "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
-      "initial",
-      null,
-    );
-    await mocks.mockApi.utterance(deal.id, "a", "8 ghante", "answer", "work_hours");
-    await mocks.mockApi.utterance(deal.id, "a", "haan khana milega", "answer", "food_included");
-    await mocks.mockApi.utterance(
-      deal.id,
-      "a",
-      "50 rupaye roz",
-      "answer",
-      "late_penalty_per_day",
-    );
-    await mocks.mockApi.confirm(deal.id, "a", "haan");
-    await mocks.mockApi.confirm(deal.id, "b", "houdu");
-    await mocks.mockApi.seal(deal.id);
-    return deal.id;
-  })();
+  // A sealed deal to point at, made through the API itself — so this works
+  // against the stub and against a real backend without changing anything.
+  const id = await sealADeal(apiBase);
 
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: `http://localhost:5173/verify?id=${id}`,
@@ -400,10 +439,7 @@ async function scanTheQr() {
     writable: true,
   });
 
-  const { Verify, React, ReactDOM, cleanup } = await loadApp({
-    useMock: false,
-    apiBase: `http://127.0.0.1:${STUB_PORT}/api`,
-  });
+  const { Verify, React, ReactDOM, cleanup } = await loadApp({ useMock: false, apiBase });
 
   const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
   await React.act(async () => {
@@ -433,9 +469,15 @@ async function scanTheQr() {
 
 // ---- run the passes ----------------------------------------------------------
 
-const { module: mocks, cleanup: cleanupMocks } = await loadMocks();
-const server = createStubServer(mocks.mockApi);
-await new Promise((listening) => server.listen(STUB_PORT, "127.0.0.1", listening));
+// The stub only runs when there is no real backend to talk to.
+const stub = EXTERNAL_BASE ? null : await loadMocks();
+const server = stub ? createStubServer(stub.module.mockApi) : null;
+if (server) {
+  await new Promise((listening) => server.listen(STUB_PORT, "127.0.0.1", listening));
+}
+
+const liveBase = EXTERNAL_BASE ?? `http://127.0.0.1:${STUB_PORT}/api`;
+const liveName = EXTERNAL_BASE ? `the backend at ${EXTERNAL_BASE}` : "the stub backend";
 
 let failures = 0;
 
@@ -447,16 +489,16 @@ failures += await walk({
 });
 
 failures += await walk({
-  label: "speaking, over HTTP against the stub backend",
+  label: `speaking, over HTTP against ${liveName}`,
   useMock: false,
-  apiBase: `http://127.0.0.1:${STUB_PORT}/api`,
+  apiBase: liveBase,
   voice: true,
 });
 
-failures += await scanTheQr();
+failures += await scanTheQr(liveBase);
 
-await new Promise((closed) => server.close(closed));
-await cleanupMocks();
+if (server) await new Promise((closed) => server.close(closed));
+if (stub) await stub.cleanup();
 
 console.log(
   failures === 0

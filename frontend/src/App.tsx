@@ -136,10 +136,14 @@ export default function App() {
       if (!deal) return;
       const mode =
         step === "CORRECTION" ? "correction" : step === "SPEAK" ? "initial" : "answer";
+      // A correction is recorded against whoever objected, so the sealed
+      // transcript shows who said it and in which language. Terms themselves
+      // are always stated by A (rule 2.6.2).
+      const speaker = mode === "correction" ? (state.correctionFrom ?? "a") : "a";
       void run(async () => {
         const response = await sendUtterance(
           deal.id,
-          "a",
+          speaker,
           transcript,
           mode,
           expectedFieldFor(state),
@@ -232,6 +236,7 @@ export default function App() {
           question={question}
           tts={tts}
           busy={busy}
+          repeats={state.questionRepeats}
           onAnswer={sendTerms}
           onAudio={sendAudio}
         />

@@ -14,6 +14,8 @@ interface Props {
   multiline?: boolean;
   /** No speech recognition at all — say so above the field. */
   noSpeech?: boolean;
+  /** The last answer was not understood — make this the obvious way through. */
+  emphasise?: boolean;
   onSubmit: (text: string) => void;
 }
 
@@ -22,6 +24,7 @@ export default function TypeInstead({
   placeholder,
   multiline,
   noSpeech,
+  emphasise,
   onSubmit,
 }: Props) {
   const [value, setValue] = useState("");
@@ -34,9 +37,23 @@ export default function TypeInstead({
   }
 
   return (
-    <div className="mt-6 space-y-3 border-t border-stone-200 pt-5">
-      <p className="text-base font-medium text-stone-600">
-        {noSpeech ? "Type your answer" : "Or type it instead"}
+    <div
+      className={
+        emphasise
+          ? "mt-6 space-y-3 rounded-2xl bg-amber-50 p-4 ring-2 ring-amber-300"
+          : "mt-6 space-y-3 border-t border-stone-200 pt-5"
+      }
+    >
+      <p
+        className={`text-base font-medium ${
+          emphasise ? "text-amber-900" : "text-stone-600"
+        }`}
+      >
+        {emphasise
+          ? "That did not come through — say it again, or type it here"
+          : noSpeech
+            ? "Type your answer"
+            : "Or type it instead"}
       </p>
       {multiline ? (
         <textarea

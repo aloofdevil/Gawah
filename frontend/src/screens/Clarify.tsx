@@ -13,20 +13,31 @@ interface Props {
   question: NextQuestion;
   tts: UseTTS;
   busy: boolean;
+  /** How many times this same question has already been asked. */
+  repeats: number;
   onAnswer: (transcript: string) => void;
   onAudio: (blob: Blob) => void;
 }
 
-export default function Clarify({ deal, question, tts, busy, onAnswer, onAudio }: Props) {
+export default function Clarify({
+  deal,
+  question,
+  tts,
+  busy,
+  repeats,
+  onAnswer,
+  onAudio,
+}: Props) {
   const answered = REQUIRED_FIELDS.filter((field) => deal.terms[field] !== null).length;
 
   return (
     <VoiceStep
-      key={`clarify-${question.field}`}
+      key={`clarify-${question.field}-${repeats}`}
       prompt={question.text}
       lang={question.lang}
       tts={tts}
       busy={busy}
+      emphasiseTyping={repeats > 0}
       placeholder="…"
       onSubmit={onAnswer}
       onAudio={onAudio}

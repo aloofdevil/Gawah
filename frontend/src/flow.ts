@@ -34,6 +34,8 @@ export interface FlowState {
   correctionFrom: PartyId | null;
   /** Consecutive unclear answers on the current yes/no question. */
   unclearTries: number;
+  /** How many times the backend has re-asked the same gap question. */
+  questionRepeats: number;
   busy: boolean;
   error: string | null;
 }
@@ -44,6 +46,7 @@ export const initialFlowState: FlowState = {
   question: null,
   correctionFrom: null,
   unclearTries: 0,
+  questionRepeats: 0,
   busy: false,
   error: null,
 };
@@ -118,6 +121,9 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     }
 
     case "UTTERANCE_RESULT": {
+      // The same field coming back means the answer was not understood.
+      const repeated =
+        action.question !== null && action.question.field === state.question?.field;
       const base = {
         ...state,
         deal: action.deal,
@@ -125,6 +131,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
         busy: false,
         error: null,
         unclearTries: 0,
+        questionRepeats: repeated ? state.questionRepeats + 1 : 0,
       };
       if (action.question) {
         return { ...base, step: "CLARIFY" };

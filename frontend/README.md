@@ -28,6 +28,12 @@ VITE_USE_MOCK=false VITE_API_BASE=http://127.0.0.1:8787/api npm run dev
 mock logic. It is for frontend work before the backend is up, and for checking
 that a disagreement is the backend's and not ours.
 
+To run the checks against a real backend instead of the stub:
+
+```bash
+GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
+```
+
 ## Checks
 
 | Command | What it proves |

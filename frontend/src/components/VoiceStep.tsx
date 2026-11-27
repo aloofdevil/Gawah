@@ -27,6 +27,8 @@ interface Props {
   placeholder?: string;
   /** Start listening as soon as the prompt has been read out. */
   autoListen?: boolean;
+  /** The answer was not understood last time — push the text field forward. */
+  emphasiseTyping?: boolean;
   children?: React.ReactNode;
 }
 
@@ -40,6 +42,7 @@ export default function VoiceStep({
   multiline,
   placeholder,
   autoListen = true,
+  emphasiseTyping,
   children,
 }: Props) {
   const recorder = useRecorder();
@@ -133,6 +136,7 @@ export default function VoiceStep({
         multiline={multiline}
         placeholder={placeholder}
         noSpeech={!stt.supported}
+        emphasise={emphasiseTyping}
         onSubmit={(text) => {
           stt.stop();
           submitRef.current(text);
