@@ -1,0 +1,38 @@
+{
+  "id": "d_8f2a1c3b",
+  "deal_type": "wage",
+  "status": "drafting",
+  "parties": {
+    "a": {
+      "name": "Suresh",
+      "lang": "hi",
+      "role": "employer"
+    },
+    "b": {
+      "name": "Raju",
+      "lang": "kn",
+      "role": "worker"
+    }
+  },
+  "terms": {
+    "rate": null,
+    "unit": null,
+    "pay_schedule": null,
+    "work_hours": null,
+    "food_included": null,
+    "late_penalty_per_day": null,
+    "start_date": null
+  },
+  "consent": {
+    "a": null,
+    "b": null
+  },
+  "confirmations": {
+    "a": null,
+    "b": null
+  },
+  "transcripts": [],
+  "audio_hashes": [],
+  "seal": null,
+  "created_at": "2026-11-28T09:59:00Z"
+}
