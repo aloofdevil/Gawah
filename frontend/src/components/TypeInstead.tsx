@@ -6,6 +6,7 @@
 // step, and a judge should see the typing path without hunting for it.
 
 import { useState } from "react";
+import Spinner from "./Spinner";
 
 interface Props {
   busy?: boolean;
@@ -65,7 +66,7 @@ export default function TypeInstead({
         className="w-full rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white
                    disabled:bg-stone-300 disabled:text-stone-500"
       >
-        {busy ? "…" : "Send"}
+        {busy ? <Spinner /> : "Send"}
       </button>
     </div>
   );

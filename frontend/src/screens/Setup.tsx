@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Spinner from "../components/Spinner";
 import { LANG_LABEL } from "../types";
 import type { CreateDealRequest, Lang } from "../types";
 
@@ -58,7 +59,13 @@ export default function Setup({ busy, onStart }: Props) {
         className="w-full rounded-2xl bg-teal-700 px-6 py-5 text-speak font-semibold text-white
                    disabled:bg-stone-300 disabled:text-stone-500"
       >
-        {busy ? "Starting…" : "Start the deal"}
+        {busy ? (
+          <span className="inline-flex items-center gap-3">
+            <Spinner /> Starting…
+          </span>
+        ) : (
+          "Start the deal"
+        )}
       </button>
     </form>
   );

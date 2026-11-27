@@ -1,5 +1,7 @@
 // One big target. Idle, listening, thinking — readable at arm's length.
 
+import Spinner from "./Spinner";
+
 export type MicState = "idle" | "listening" | "thinking";
 
 interface Props {
@@ -27,7 +29,11 @@ export default function MicButton({ state, disabled, onClick, label }: Props) {
         className={`flex h-32 w-32 items-center justify-center rounded-full text-white shadow-lg
                     transition disabled:bg-stone-300 ${face.className}`}
       >
-        <MicIcon listening={state === "listening"} />
+        {state === "thinking" ? (
+          <Spinner className="h-12 w-12 border-4" />
+        ) : (
+          <MicIcon listening={state === "listening"} />
+        )}
       </button>
       <span className="text-base text-stone-600">{label ?? face.text}</span>
     </div>

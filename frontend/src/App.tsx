@@ -13,7 +13,10 @@ import {
   sendUtterance,
   uploadAudio,
 } from "./api";
+import Progress from "./components/Progress";
 import ProviderBanner from "./components/ProviderBanner";
+import Spinner from "./components/Spinner";
+import Toast from "./components/Toast";
 import { useTTS } from "./hooks/useTTS";
 import {
   expectedFieldFor,
@@ -21,11 +24,7 @@ import {
   initialFlowState,
   MAX_UNCLEAR_TRIES,
   partyForStep,
-  progressIndex,
-  PROGRESS_STEPS,
-  STEP_LABEL,
 } from "./flow";
-import type { Step } from "./flow";
 import Clarify from "./screens/Clarify";
 import Confirm from "./screens/Confirm";
 import Consent from "./screens/Consent";
@@ -177,7 +176,7 @@ export default function App() {
   const unclear = state.unclearTries > 0;
 
   return (
-    <main className="mx-auto min-h-screen max-w-xl px-5 py-8">
+    <main className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6 sm:px-5 sm:pt-8">
       <header className="mb-5">
         <h1 className="text-3xl font-bold tracking-tight text-teal-800">Gawah</h1>
         <p className="text-base text-stone-500">
@@ -191,12 +190,6 @@ export default function App() {
       </header>
 
       <Progress step={step} />
-
-      {state.error && (
-        <p className="mb-5 rounded-xl bg-red-50 px-4 py-3 text-base text-red-800">
-          {state.error}
-        </p>
-      )}
 
       {step === "SETUP" && <Setup busy={busy} onStart={start} />}
 
@@ -297,29 +290,39 @@ export default function App() {
               className="mt-6 w-full rounded-2xl bg-teal-700 px-6 py-5 text-speak font-semibold
                          text-white disabled:bg-stone-300 disabled:text-stone-500"
             >
-              {busy ? "Sealing…" : "Seal the deal"}
+              {busy ? (
+                <span className="inline-flex items-center gap-3">
+                  <Spinner /> Sealing…
+                </span>
+              ) : (
+                "Seal the deal"
+              )}
             </button>
           </section>
         ))}
 
       {deal && step !== "SETUP" && <TermsTable deal={deal} />}
-    </main>
-  );
-}
 
-function Progress({ step }: { step: Step }) {
-  const index = progressIndex(step);
-  const total = PROGRESS_STEPS.length - 1;
-  return (
-    <div className="mb-5">
-      <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200">
-        <div
-          className="h-full rounded-full bg-teal-600 transition-all"
-          style={{ width: `${(index / total) * 100}%` }}
+      {deal && step !== "SETUP" && step !== "SEALED" && (
+        <button
+          type="button"
+          onClick={() => {
+            tts.cancel();
+            dispatch({ type: "RESET" });
+          }}
+          className="mt-6 w-full py-2 text-center text-base text-stone-400 underline"
+        >
+          Start this deal over
+        </button>
+      )}
+
+      {state.error && (
+        <Toast
+          message={state.error}
+          onDismiss={() => dispatch({ type: "ERROR", message: null })}
         />
-      </div>
-      <p className="mt-1 text-sm text-stone-500">{STEP_LABEL[step]}</p>
-    </div>
+      )}
+    </main>
   );
 }
 

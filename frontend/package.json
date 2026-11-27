@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "check:mocks": "node scripts/check-mocks.mjs"
+    "check:mocks": "node scripts/check-mocks.mjs",
+    "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "qrcode.react": "^4.2.0",
@@ -30,6 +31,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^16.4.0",
+    "jsdom": "^26.1.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.3",

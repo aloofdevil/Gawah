@@ -3,6 +3,7 @@
 // translation, never generated.
 
 import { useEffect, useState } from "react";
+import Spinner from "../components/Spinner";
 import type { UseTTS } from "../hooks/useTTS";
 import type { Deal, PartyId, ReadbackResponse } from "../types";
 
@@ -37,9 +38,15 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
         Read back to {name}
       </h2>
 
-      <p className="text-speak leading-relaxed" lang={readback?.lang}>
-        {readback ? readback.text : "…"}
-      </p>
+      {readback ? (
+        <p className="text-speak leading-relaxed" lang={readback.lang}>
+          {readback.text}
+        </p>
+      ) : (
+        <p className="flex items-center gap-3 text-lg text-stone-500">
+          <Spinner /> Putting the deal into {name}’s language…
+        </p>
+      )}
 
       {spoken === false && (
         <p className="mt-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900">

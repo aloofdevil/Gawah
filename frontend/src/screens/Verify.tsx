@@ -1,7 +1,9 @@
 // /verify — drop in a receipt file, find out whether it still matches the seal.
-// Full polish lands Saturday night; the checking path works now.
+// This page is the point of the whole project: it has to be understandable by
+// someone who was handed a file and told "this is what you agreed to".
 
 import { useState } from "react";
+import Spinner from "../components/Spinner";
 import { verifyReceipt } from "../api";
 import type { Receipt, VerifyResponse } from "../types";
 
@@ -27,7 +29,7 @@ export default function Verify() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-xl px-5 py-8">
+    <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
       <h1 className="text-3xl font-bold tracking-tight text-teal-800">Check a deal</h1>
       <p className="mt-1 text-base text-stone-500">
         Upload the receipt file. Gawah recomputes the seal and names anything that changed.
@@ -38,7 +40,13 @@ export default function Verify() {
                    bg-white px-6 py-10 text-center text-lg text-stone-600"
       >
         <input type="file" accept="application/json,.json" onChange={onFile} className="hidden" />
-        {busy ? "Checking…" : "Choose receipt file"}
+        {busy ? (
+          <span className="inline-flex items-center gap-3">
+            <Spinner /> Checking…
+          </span>
+        ) : (
+          "Choose receipt file"
+        )}
       </label>
 
       {error && (
@@ -57,24 +65,26 @@ export default function Verify() {
           <p className="mt-2 text-base">{result.reason}</p>
 
           {result.changed_fields.length > 0 && (
-            <table className="mt-4 w-full text-left text-base">
-              <thead>
-                <tr className="text-sm uppercase tracking-wide text-red-700">
-                  <th className="py-1">Field</th>
-                  <th className="py-1">Sealed as</th>
-                  <th className="py-1">In this file</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.changed_fields.map((change) => (
-                  <tr key={change.field} className="border-t border-red-200">
-                    <td className="py-2 font-medium">{change.field}</td>
-                    <td className="py-2">{String(change.original_value)}</td>
-                    <td className="py-2 font-semibold">{String(change.receipt_value)}</td>
+            <div className="mt-4 -mx-2 overflow-x-auto px-2">
+              <table className="w-full min-w-[20rem] text-left text-base">
+                <thead>
+                  <tr className="text-sm uppercase tracking-wide text-red-700">
+                    <th className="py-1">Field</th>
+                    <th className="py-1">Sealed as</th>
+                    <th className="py-1">In this file</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {result.changed_fields.map((change) => (
+                    <tr key={change.field} className="border-t border-red-200">
+                      <td className="py-2 font-medium">{change.field}</td>
+                      <td className="py-2">{String(change.original_value)}</td>
+                      <td className="py-2 font-semibold">{String(change.receipt_value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}
