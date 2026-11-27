@@ -158,3 +158,48 @@ def test_oversized_transcript_rejected(client):
     r = client.post(f"/api/deals/{deal_id}/utterance",
                     json={"party": "a", "transcript": "x" * 2001, "mode": "initial", "expected_field": None})
     assert r.status_code == 422
+
+
+def test_concurrent_updates_are_not_lost(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    deal_id = _new(client)
+
+    def add(i):
+        store.update_deal(deal_id, lambda d: d.audio_hashes.append(f"{i:064x}"))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(add, range(20)))
+    assert len(store.get_deal(deal_id).audio_hashes) == 20
+
+
+def test_failed_mutation_saves_nothing(client):
+    deal_id = _new(client)
+
+    def boom(deal):
+        deal.terms.rate = 999
+        raise RuntimeError("abort")
+
+    with pytest.raises(RuntimeError):
+        store.update_deal(deal_id, boom)
+    assert store.get_deal(deal_id).terms.rate is None
+
+
+def test_answer_cannot_overwrite_filled_field(client):
+    deal_id = _new(client)
+    _consent_both(client, deal_id)
+    _say(client, deal_id, "800 rupaye roz", mode="initial")
+    out = _say(client, deal_id, "900 rupaye", field="rate")
+    assert out["deal"]["terms"]["rate"] == 800
+
+
+def test_too_many_utterances(client, monkeypatch):
+    import app.routes_deal as rd
+    monkeypatch.setattr(rd, "MAX_TRANSCRIPTS", 4)
+    deal_id = _new(client)
+    _consent_both(client, deal_id)
+    _say(client, deal_id, "800", field="rate")
+    _say(client, deal_id, "roz", field="unit")
+    r = client.post(f"/api/deals/{deal_id}/utterance",
+                    json={"party": "a", "transcript": "8", "mode": "answer", "expected_field": "work_hours"})
+    assert r.status_code == 409

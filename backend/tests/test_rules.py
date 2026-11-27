@@ -130,3 +130,63 @@ def test_initial_and_answer_only_fill_empty_fields():
 ])
 def test_detect(text, result):
     assert detect(text) == result
+
+
+# --- regressions found while probing realistic phrasings --------------------------------
+
+@pytest.mark.parametrize("text, expected", [
+    ("ಒಂದು ದಿನಕ್ಕೆ 700 ರೂಪಾಯಿ ಕೂಲಿ, ಸೋಮವಾರದಿಂದ ಕೆಲಸ, ಊಟ ಕೊಡ್ತೀವಿ",
+     {"rate": 700, "unit": "day", "food_included": True, "start_date": "monday"}),  # "one day" is not the wage
+    ("roz ka 700, hafte me shanivaar ko hisaab",
+     {"rate": 700, "unit": "day", "pay_schedule": "weekly_saturday"}),          # "hafte me" is the pay day
+    ("paanch sau rupaye daily, salary mahine ke end me",
+     {"rate": 500, "unit": "day", "pay_schedule": "monthly"}),                  # rate's unit is not the pay schedule
+    ("ತಿಂಗಳಿಗೆ 15000 ಸಂಬಳ", {"rate": 15000, "unit": "month"}),                     # monthly wage != monthly pay; ask
+    ("har hafte shanivaar ko 3000 rupaye", {"rate": 3000, "pay_schedule": "weekly_saturday"}),
+    ("मजदूरी 700 रुपये प्रतिदिन, भुगतान हर शनिवार, कल से काम",
+     {"rate": 700, "unit": "day", "pay_schedule": "weekly_saturday", "start_date": "tomorrow"}),
+    ("दिहाड़ी 600", {"rate": 600, "unit": "day"}),
+    ("₹500/day", {"rate": 500, "unit": "day"}),
+    ("late payment pe 100 rupaye roz extra", {"late_penalty_per_day": 100}),
+    ("aath sau roz, khana nahi", {"rate": 800, "unit": "day", "food_included": False}),
+])
+def test_realistic_phrasings(text, expected):
+    assert parse_terms(text) == expected
+
+
+@pytest.mark.parametrize("field, text, expected", [
+    ("work_hours", "subah 9 se shaam 5 tak", {}),     # a range is ambiguous -> ask again
+    ("work_hours", "8 se 10 ghante", {}),
+    ("food_included", "khana khud lana hoga", {}),    # food mentioned, no yes/no -> ask again
+    ("rate", "800 नहीं 900", {"rate": 900}),          # after a "no", the last number wins
+    ("start_date", "parso", {}),                      # not an allowed value
+    ("pay_schedule", "weekly", {}),                   # which day? -> ask again
+    ("late_penalty_per_day", "koi penalty nahi", {"late_penalty_per_day": 0}),
+])
+def test_ambiguous_answers_are_not_guessed(field, text, expected):
+    assert parse_terms(text, field) == expected
+
+
+def test_random_input_never_crashes_and_only_yields_valid_terms():
+    import random
+    rng = random.Random(1234)
+    alphabet = list("abcdefghijklmnopqrstuvwxyz0123456789 ,.₹/-'\n") + \
+        [chr(c) for c in range(0x0900, 0x097F)] + [chr(c) for c in range(0x0C80, 0x0CFF)] + ["\x00", "‍"]
+    vocab = ["800", "sau", "hazaar", "roz", "har", "shanivaar", "nahi", "haan", "khana", "ghante", "late",
+             "ಸಾವಿರ", "ದಿನಕ್ಕೆ", "ಇಲ್ಲ", "रुपये", "कल", "se", "99999999999"]
+    fields = [None, "rate", "unit", "pay_schedule", "work_hours", "food_included", "late_penalty_per_day", "start_date"]
+    for _ in range(1500):
+        if rng.random() < 0.5:
+            text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 80)))
+        else:
+            text = " ".join(rng.choice(vocab) for _ in range(rng.randint(1, 12)))
+        field = rng.choice(fields)
+        heard = parse_terms(text, field)
+        Terms(**heard)  # every value is contract-valid
+        if field:
+            assert set(heard) <= {field}
+        assert detect(text) in ("yes", "no", "unclear")
+
+
+def test_huge_input_is_capped():
+    assert parse_terms("800 rupaye roz " * 5000)["rate"] == 800
