@@ -165,6 +165,7 @@ async function loadApp({ useMock, apiBase }) {
     stdin: {
       contents: `
         export { default as App } from "./src/App";
+        export { default as Verify } from "./src/screens/Verify";
         export * as React from "react";
         export * as ReactDOM from "react-dom/client";
       `,
@@ -349,7 +350,88 @@ async function walk({ label, useMock, apiBase, voice }) {
   return failures;
 }
 
-// ---- run both passes ---------------------------------------------------------
+// ---- the QR scan --------------------------------------------------------------
+
+/** Someone scans the code on the sealed screen: no file, just /verify?id=... */
+async function scanTheQr() {
+  console.log("\n— scanning the sealed deal's QR code");
+
+  // A sealed deal to point at, made through the same mock store the stub serves.
+  const id = await (async () => {
+    const deal = await mocks.mockApi.createDeal({
+      name_a: "Suresh",
+      lang_a: "hi",
+      name_b: "Raju",
+      lang_b: "kn",
+    });
+    await mocks.mockApi.consent(deal.id, "a", "haan");
+    await mocks.mockApi.consent(deal.id, "b", "houdu");
+    await mocks.mockApi.utterance(
+      deal.id,
+      "a",
+      "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
+      "initial",
+      null,
+    );
+    await mocks.mockApi.utterance(deal.id, "a", "8 ghante", "answer", "work_hours");
+    await mocks.mockApi.utterance(deal.id, "a", "haan khana milega", "answer", "food_included");
+    await mocks.mockApi.utterance(
+      deal.id,
+      "a",
+      "50 rupaye roz",
+      "answer",
+      "late_penalty_per_day",
+    );
+    await mocks.mockApi.confirm(deal.id, "a", "haan");
+    await mocks.mockApi.confirm(deal.id, "b", "houdu");
+    await mocks.mockApi.seal(deal.id);
+    return deal.id;
+  })();
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: `http://localhost:5173/verify?id=${id}`,
+    pretendToBeVisual: true,
+  });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  Object.defineProperty(globalThis, "navigator", {
+    value: dom.window.navigator,
+    configurable: true,
+    writable: true,
+  });
+
+  const { Verify, React, ReactDOM, cleanup } = await loadApp({
+    useMock: false,
+    apiBase: `http://127.0.0.1:${STUB_PORT}/api`,
+  });
+
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Verify));
+  });
+  await React.act(async () => {
+    await new Promise((done) => dom.window.setTimeout(done, 1200));
+  });
+
+  const text = document.getElementById("root").textContent ?? "";
+  let failed = 0;
+  for (const [what, condition] of [
+    ["the seal checks out", text.includes("Untouched")],
+    ["the agreed rate is shown", text.includes("900") || text.includes("800")],
+    ["both names are shown", text.includes("Suresh") && text.includes("Raju")],
+  ]) {
+    if (condition) continue;
+    failed += 1;
+    console.log(`  FAIL ${what}\n  --- screen ---\n${text.slice(0, 400)}\n`);
+  }
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
+// ---- run the passes ----------------------------------------------------------
 
 const { module: mocks, cleanup: cleanupMocks } = await loadMocks();
 const server = createStubServer(mocks.mockApi);
@@ -371,12 +453,14 @@ failures += await walk({
   voice: true,
 });
 
+failures += await scanTheQr();
+
 await new Promise((closed) => server.close(closed));
 await cleanupMocks();
 
 console.log(
   failures === 0
-    ? "\nsmoke: both passes completed a full deal and sealed it"
+    ? "\nsmoke: typed, spoke, sealed, and checked the seal from a QR scan"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

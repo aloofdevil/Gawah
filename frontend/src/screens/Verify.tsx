@@ -2,15 +2,40 @@
 // This page is the point of the whole project: it has to be understandable by
 // someone who was handed a file and told "this is what you agreed to".
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Spinner from "../components/Spinner";
-import { verifyReceipt } from "../api";
+import { getReceipt, verifyReceipt } from "../api";
 import type { Receipt, VerifyResponse } from "../types";
 
 export default function Verify() {
   const [result, setResult] = useState<VerifyResponse | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // /verify?id=d_8f2a1c3b — what the QR on the sealed screen points at. Someone
+  // who scans it has no file, so we fetch the deal's own receipt and check it.
+  const dealId = new URLSearchParams(window.location.search).get("id");
+
+  useEffect(() => {
+    if (!dealId) return;
+    let cancelled = false;
+    setBusy(true);
+    getReceipt(dealId)
+      .then(async (fetched) => {
+        const verdict = await verifyReceipt(fetched);
+        if (cancelled) return;
+        setReceipt(fetched);
+        setResult(verdict);
+      })
+      .catch((caught: Error) => {
+        if (!cancelled) setError(caught.message || "No sealed deal with that code.");
+      })
+      .finally(() => !cancelled && setBusy(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [dealId]);
 
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -19,8 +44,9 @@ export default function Verify() {
     setError(null);
     setResult(null);
     try {
-      const receipt = JSON.parse(await file.text()) as Receipt;
-      setResult(await verifyReceipt(receipt));
+      const uploaded = JSON.parse(await file.text()) as Receipt;
+      setReceipt(uploaded);
+      setResult(await verifyReceipt(uploaded));
     } catch (caught) {
       setError((caught as Error).message || "That file is not a Gawah receipt.");
     } finally {
@@ -32,7 +58,9 @@ export default function Verify() {
     <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
       <h1 className="text-3xl font-bold tracking-tight text-teal-800">Check a deal</h1>
       <p className="mt-1 text-base text-stone-500">
-        Upload the receipt file. Gawah recomputes the seal and names anything that changed.
+        {dealId
+          ? "Checking the deal this code points to against its seal."
+          : "Upload the receipt file. Gawah recomputes the seal and names anything that changed."}
       </p>
 
       <label
@@ -86,6 +114,24 @@ export default function Verify() {
               </table>
             </div>
           )}
+        </section>
+      )}
+
+      {receipt && (
+        <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5">
+          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">
+            {receipt.payload.parties.a.name} and {receipt.payload.parties.b.name} · sealed{" "}
+            {receipt.payload.sealed_at}
+          </h3>
+          <dl className="grid grid-cols-2 gap-y-2 text-base">
+            {Object.entries(receipt.payload.terms).map(([field, value]) => (
+              <div key={field} className="contents">
+                <dt className="text-stone-500">{field.replace(/_/g, " ")}</dt>
+                <dd className="font-medium">{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 break-all font-mono text-xs text-stone-500">{receipt.hash}</p>
         </section>
       )}
 

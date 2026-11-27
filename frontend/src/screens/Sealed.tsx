@@ -30,7 +30,7 @@ export default function Sealed({ deal, onRestart }: Props) {
     };
   }, [deal.id]);
 
-  const verifyUrl = `${window.location.origin}/verify`;
+  const verifyUrl = `${window.location.origin}/verify?id=${deal.id}`;
   const shortHash = deal.seal ? `${deal.seal.hash.slice(0, 8)}…${deal.seal.hash.slice(-4)}` : "";
 
   const whatsappText = [
@@ -85,7 +85,7 @@ export default function Sealed({ deal, onRestart }: Props) {
         <QRCodeSVG value={verifyUrl} size={160} />
       </div>
       <p className="mt-2 text-center text-sm text-stone-600">
-        Scan to check this deal later
+        Scan to pull up this deal and check its seal
       </p>
 
       {error && (
