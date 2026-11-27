@@ -15,6 +15,7 @@ While building P2's part against the build plan and P1's `contract/` fixtures, I
 | P3 | Run uvicorn from `backend/` | 14 |
 | P1 | Add SQLite side files to `.gitignore` | 12 |
 | P1 | (optional) send corrections with the objector's party | 4 |
+| P1 | FYI: keep the smoke-test keywords in mind if question wording changes | 15 |
 | — | Everything else: no action, just know the behaviour | |
 
 ---
@@ -92,6 +93,12 @@ backend/data/
 - Tests run from `backend/` with `python -m pytest`.
 - The Docker `WORKDIR` must be `backend/` for `uvicorn app.main:app`.
 
+**15. Question wording and P1's smoke test (P1, FYI).** `npm run smoke` works out which question is being asked by looking for keywords in the question text. The backend's questions contain those keywords:
+- Hindi: घंटे, खाना, जुर्माना
+- Kannada: ಗಂಟೆ, ಊಟ, ದಂಡ
+
+If you change how the smoke test detects questions, tell me and I'll keep the wording compatible.
+
 ## Limits (security)
 
 | Thing | Limit |
@@ -110,13 +117,30 @@ backend/data/
 
 *Known limitation:* anyone who has a deal id can `GET` it, transcripts included. That's acceptable for the demo. The id is random, and P3's rate limit makes guessing slow.
 
-## What's on `p2-brain`
+## Status of `p2-brain`
 
-- `models.py`, `store.py`, `extract/rules.py`, `extract/base.py`, `gaps.py`, `templates.py`, `confirm.py`, `routes_deal.py`
-- `tests/test_rules.py`, `tests/test_gaps.py`, `tests/test_routes_deal.py`
-  - The third test file is new: it covers the end-to-end API, including all the 409/404 checks above.
-  - **116 tests, all passing**, including every Part 4 sentence in romanized Hindi, Devanagari and Kannada script.
+**Done:**
+- All P2 files:
+  - `backend/app/`: `models.py`, `store.py`, `extract/rules.py`, `extract/base.py`, `gaps.py`, `templates.py`, `confirm.py`, `routes_deal.py`
+  - `backend/tests/`: `test_rules.py`, `test_gaps.py`, `test_routes_deal.py` (the third is new: it covers the API end to end)
+- **139 tests passing.** They include:
+  - every Part 4 sentence in romanized Hindi, Devanagari and Kannada script
+  - regression cases from probing realistic phrasings
+  - a fuzz test: 1,500 random mixed-script inputs, never a crash, never an invalid term
+  - 20 simultaneous updates on one deal with none lost, plus every 404/409 check
+- **P1's real frontend ran against this backend.** P1's `npm run smoke` passed all three passes against our server over real HTTP: typed, spoken, and the QR verify.
+  - The 3 trust endpoints (seal / receipt / verify) were local stand-ins for P3's, never committed.
+  - The QR pass needed a one-line change in the scratch copy: it creates its deal in the mock store, so I pointed it at the real API.
+- Human-check sheets are in `docs/P2_HUMAN_CHECKS.md`: the Kannada review (generated from the real templates) and the real-speaker test log.
 
-Still to do on our side:
-- A native Kannada speaker checks every Kannada string in `templates.py`.
-- Real-speaker testing on Sunday.
+**Waiting on others:**
+
+| Waiting on | What | Then P2 does |
+|---|---|---|
+| P3 | `limiter` in `config.py` (item 9) | Add `@limiter.limit("30/minute")` to `/utterance` |
+| P3 | `main.py` with the 422 handler (item 8) | Run the full test suite through the real `main.py` |
+| P3 | `extract/llm.py` (`get_extractor`) | Test the LLM path and the fallback through `base.py` |
+| P3 | Dockerfile + compose | Fresh-clone test: `git clone` → no `.env` → `docker compose up` → full flow |
+| P1 | `.gitignore` lines (item 12) | — |
+| Kannada speaker | Review `docs/P2_HUMAN_CHECKS.md` §1 | Apply fixes to `templates.py` and the word lists |
+| 5 speakers (Sun) | Real-speaker test, §2 | Add every missed word, plus a test for each |
