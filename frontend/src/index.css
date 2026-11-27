@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: system-ui, "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}

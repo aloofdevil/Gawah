@@ -1,0 +1,178 @@
+// One function per endpoint in the contract (Part 2.5).
+// USE_MOCK = true routes everything to mocks.ts so screens can be built before
+// the backend exists. Sunday morning: flip it to false.
+
+import { mockApi } from "./mocks";
+import type {
+  ConfigResponse,
+  CreateDealRequest,
+  Deal,
+  HealthResponse,
+  Lang,
+  PartyId,
+  Receipt,
+  ReadbackResponse,
+  SealResponse,
+  SttResponse,
+  TermField,
+  UtteranceMode,
+  UtteranceResponse,
+  VerifyResponse,
+  YesNoResponse,
+} from "./types";
+
+export const USE_MOCK = true;
+
+const BASE = "/api";
+
+/** Carries the backend's {"detail": "..."} message and the HTTP status. */
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}${path}`, init);
+  } catch {
+    throw new ApiError(0, "Cannot reach the server. Check your connection.");
+  }
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (body?.detail) detail = body.detail;
+    } catch {
+      // Non-JSON error body; keep the generic message.
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  return (await response.json()) as T;
+}
+
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// ---- endpoints ---------------------------------------------------------------
+
+export function health(): Promise<HealthResponse> {
+  if (USE_MOCK) return mockApi.health();
+  return request<HealthResponse>("/health");
+}
+
+export function getConfig(): Promise<ConfigResponse> {
+  if (USE_MOCK) return mockApi.config();
+  return request<ConfigResponse>("/config");
+}
+
+export function createDeal(body: CreateDealRequest): Promise<Deal> {
+  if (USE_MOCK) return mockApi.createDeal(body);
+  return postJson<Deal>("/deals", body);
+}
+
+export function getDeal(id: string): Promise<Deal> {
+  if (USE_MOCK) return mockApi.getDeal(id);
+  return request<Deal>(`/deals/${id}`);
+}
+
+export function sendConsent(
+  id: string,
+  party: PartyId,
+  transcript: string,
+): Promise<YesNoResponse> {
+  if (USE_MOCK) return mockApi.consent(id, party, transcript);
+  return postJson<YesNoResponse>(`/deals/${id}/consent`, { party, transcript });
+}
+
+export function sendUtterance(
+  id: string,
+  party: PartyId,
+  transcript: string,
+  mode: UtteranceMode,
+  expectedField: TermField | null,
+): Promise<UtteranceResponse> {
+  if (USE_MOCK) return mockApi.utterance(id, party, transcript, mode, expectedField);
+  return postJson<UtteranceResponse>(`/deals/${id}/utterance`, {
+    party,
+    transcript,
+    mode,
+    expected_field: expectedField,
+  });
+}
+
+export function getReadback(id: string, party: PartyId): Promise<ReadbackResponse> {
+  if (USE_MOCK) return mockApi.readback(id, party);
+  return request<ReadbackResponse>(`/deals/${id}/readback?party=${party}`);
+}
+
+export function sendConfirm(
+  id: string,
+  party: PartyId,
+  transcript: string,
+): Promise<YesNoResponse> {
+  if (USE_MOCK) return mockApi.confirm(id, party, transcript);
+  return postJson<YesNoResponse>(`/deals/${id}/confirm`, { party, transcript });
+}
+
+export function uploadAudio(id: string, file: Blob): Promise<{ sha256: string }> {
+  if (USE_MOCK) return mockApi.audio(id, file);
+  const form = new FormData();
+  form.append("file", file, "utterance.webm");
+  return request<{ sha256: string }>(`/deals/${id}/audio`, { method: "POST", body: form });
+}
+
+export function sealDeal(id: string): Promise<SealResponse> {
+  if (USE_MOCK) return mockApi.seal(id);
+  return request<SealResponse>(`/deals/${id}/seal`, { method: "POST" });
+}
+
+export function getReceipt(id: string): Promise<Receipt> {
+  if (USE_MOCK) return mockApi.receipt(id);
+  return request<Receipt>(`/deals/${id}/receipt`);
+}
+
+export function verifyReceipt(receipt: Receipt): Promise<VerifyResponse> {
+  if (USE_MOCK) return mockApi.verify(receipt);
+  return postJson<VerifyResponse>("/verify", receipt);
+}
+
+/** Server-side speech-to-text (Sarvam). 400 "key not set" when no key. */
+export function serverStt(file: Blob, lang: Lang): Promise<SttResponse> {
+  const form = new FormData();
+  form.append("file", file, "speech.webm");
+  form.append("lang", lang);
+  return request<SttResponse>("/stt", { method: "POST", body: form });
+}
+
+/** Server-side text-to-speech (Sarvam). Returns WAV audio, or 400 with no key. */
+export async function serverTts(text: string, lang: Lang): Promise<Blob> {
+  const response = await fetch(`${BASE}/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, lang }),
+  });
+  if (!response.ok) {
+    let detail = `TTS failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (body?.detail) detail = body.detail;
+    } catch {
+      // keep generic message
+    }
+    throw new ApiError(response.status, detail);
+  }
+  return await response.blob();
+}

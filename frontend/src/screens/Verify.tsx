@@ -1,0 +1,87 @@
+// /verify — drop in a receipt file, find out whether it still matches the seal.
+// Full polish lands Saturday night; the checking path works now.
+
+import { useState } from "react";
+import { verifyReceipt } from "../api";
+import type { Receipt, VerifyResponse } from "../types";
+
+export default function Verify() {
+  const [result, setResult] = useState<VerifyResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const receipt = JSON.parse(await file.text()) as Receipt;
+      setResult(await verifyReceipt(receipt));
+    } catch (caught) {
+      setError((caught as Error).message || "That file is not a Gawah receipt.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto min-h-screen max-w-xl px-5 py-8">
+      <h1 className="text-3xl font-bold tracking-tight text-teal-800">Check a deal</h1>
+      <p className="mt-1 text-base text-stone-500">
+        Upload the receipt file. Gawah recomputes the seal and names anything that changed.
+      </p>
+
+      <label
+        className="mt-6 block cursor-pointer rounded-2xl border-2 border-dashed border-stone-300
+                   bg-white px-6 py-10 text-center text-lg text-stone-600"
+      >
+        <input type="file" accept="application/json,.json" onChange={onFile} className="hidden" />
+        {busy ? "Checking…" : "Choose receipt file"}
+      </label>
+
+      {error && (
+        <p className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-base text-red-800">{error}</p>
+      )}
+
+      {result && (
+        <section
+          className={`mt-6 rounded-2xl p-6 ${
+            result.valid ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-900"
+          }`}
+        >
+          <h2 className="text-speak font-semibold">
+            {result.valid ? "✅ Untouched" : "❌ This has been changed"}
+          </h2>
+          <p className="mt-2 text-base">{result.reason}</p>
+
+          {result.changed_fields.length > 0 && (
+            <table className="mt-4 w-full text-left text-base">
+              <thead>
+                <tr className="text-sm uppercase tracking-wide text-red-700">
+                  <th className="py-1">Field</th>
+                  <th className="py-1">Sealed as</th>
+                  <th className="py-1">In this file</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.changed_fields.map((change) => (
+                  <tr key={change.field} className="border-t border-red-200">
+                    <td className="py-2 font-medium">{change.field}</td>
+                    <td className="py-2">{String(change.original_value)}</td>
+                    <td className="py-2 font-semibold">{String(change.receipt_value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      <a href="/" className="mt-8 inline-block text-base text-teal-700 underline">
+        ← Back to Gawah
+      </a>
+    </main>
+  );
+}

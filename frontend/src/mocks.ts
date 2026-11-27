@@ -1,0 +1,515 @@
+// Mock backend for P1. Lets every screen be built and clicked through before the
+// real API exists. Fixtures come from contract/ so P2 and P3 test against the
+// same shapes. Flip USE_MOCK in api.ts to switch to the real backend.
+
+import dealNew from "../../contract/deal_new.json";
+import dealSealed from "../../contract/deal_sealed.json";
+import type {
+  ConfigResponse,
+  CreateDealRequest,
+  Deal,
+  Lang,
+  NextQuestion,
+  PartyId,
+  Receipt,
+  ReadbackResponse,
+  SealResponse,
+  TermField,
+  Terms,
+  UtteranceMode,
+  UtteranceResponse,
+  VerifyResponse,
+  YesNo,
+  YesNoResponse,
+} from "./types";
+import { REQUIRED_FIELDS } from "./types";
+
+const LATENCY_MS = 350;
+
+function delay<T>(value: T): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), LATENCY_MS));
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function now(): string {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+function newId(): string {
+  const hex = "0123456789abcdef";
+  let id = "d_";
+  for (let i = 0; i < 8; i += 1) id += hex[Math.floor(Math.random() * 16)];
+  return id;
+}
+
+// ---- in-memory store ---------------------------------------------------------
+
+const deals = new Map<string, Deal>();
+
+// ---- word lists (mirror of P2's rules.py, good enough for mock testing) ------
+
+const YES_WORDS = [
+  "haan", "ha", "haa", "ji", "manzoor", "theek hai", "sahi hai", "bilkul",
+  "ಹೌದು", "ಸರಿ", "houdu", "sari", "ok", "okay",
+  "yes", "हाँ", "ठीक",
+];
+const NO_WORDS = [
+  "nahi", "nahin", "na", "galat", "mat", "ಇಲ್ಲ", "illa",
+  "beda", "no", "wrong", "नहीं", "गलत",
+];
+
+const NUMBER_WORDS: Record<string, number> = {
+  ek: 1, do: 2, teen: 3, char: 4, paanch: 5, panch: 5, chhe: 6, che: 6,
+  saat: 7, aath: 8, nau: 9, das: 10, bees: 20, pachaas: 50, pachas: 50,
+  sau: 100, hazaar: 1000, hazar: 1000,
+};
+
+const UNIT_WORDS: Array<[RegExp, Terms["unit"]]> = [
+  [/\b(roz|rozana|din|daily)\b|ದಿನ/i, "day"],
+  [/\b(hafta|hafte|week|weekly)\b|ವಾರ/i, "week"],
+  [/\b(mahina|mahine|month|monthly)\b|ತಿಂಗಳ/i, "month"],
+];
+
+const DAY_WORDS: Array<[RegExp, string]> = [
+  [/somvaar|somwar|monday|सोमवार|ಸೋಮವಾರ/i, "monday"],
+  [/mangalvaar|mangalwar|tuesday|मंगलवार|ಮಂಗಳವಾರ/i, "tuesday"],
+  [/budhvaar|budhwar|wednesday|बुधवार|ಬುಧವಾರ/i, "wednesday"],
+  [/guruvaar|guruwar|thursday|गुरुवार|ಗುರುವಾರ/i, "thursday"],
+  [/shukravaar|shukrawar|friday|शुक्रवार|ಶುಕ್ರವಾರ/i, "friday"],
+  [/shanivaar|shaniwar|saturday|शनिवार|ಶನಿವಾರ/i, "saturday"],
+  [/ravivaar|raviwar|sunday|रविवार|ಭಾನುವಾರ/i, "sunday"],
+];
+
+/** "aath sau" -> 800, "ek hazaar" -> 1000, "800" -> 800. */
+function parseNumber(text: string): number | null {
+  const digits = text.match(/\d+/);
+  if (digits) return parseInt(digits[0], 10);
+
+  const tokens = text.toLowerCase().split(/[^a-z]+/);
+  let total = 0;
+  let current = 0;
+  let seen = false;
+  for (const token of tokens) {
+    const value = NUMBER_WORDS[token];
+    if (value === undefined) continue;
+    seen = true;
+    if (value >= 100) {
+      current = (current || 1) * value;
+      total += current;
+      current = 0;
+    } else {
+      current += value;
+    }
+  }
+  const result = total + current;
+  return seen && result > 0 ? result : null;
+}
+
+export function detectYesNo(transcript: string): YesNo {
+  const text = transcript.toLowerCase();
+  const words = text.split(/[^a-zऀ-ॿಀ-೿]+/).filter(Boolean);
+  // Any no-word wins: "haan nahi" is a no.
+  if (NO_WORDS.some((w) => words.includes(w.toLowerCase()))) return "no";
+  if (YES_WORDS.some((w) => (w.includes(" ") ? text.includes(w) : words.includes(w)))) {
+    return "yes";
+  }
+  return "unclear";
+}
+
+function matchUnit(text: string): Terms["unit"] {
+  for (const [re, unit] of UNIT_WORDS) if (re.test(text)) return unit;
+  return null;
+}
+
+function matchDay(text: string): string | null {
+  for (const [re, day] of DAY_WORDS) if (re.test(text)) return day;
+  return null;
+}
+
+const FOOD_RE = /khana|ಊಟ|खाना|food/i;
+const HOURS_RE = /ghante|ghanta|ಗಂಟೆ|घंटे|hour/i;
+
+function parseField(field: TermField, text: string): unknown {
+  switch (field) {
+    case "rate":
+    case "work_hours":
+      return parseNumber(text);
+    case "late_penalty_per_day": {
+      if (/kuch\s*nahi|kuchh\s*nahi|nothing|ಏನಿಲ್ಲ|कुछ\s*नहीं/i.test(text)) {
+        return 0;
+      }
+      const n = parseNumber(text);
+      if (n !== null) return n;
+      return detectYesNo(text) === "no" ? 0 : null;
+    }
+    case "unit":
+      return matchUnit(text);
+    case "pay_schedule": {
+      const day = matchDay(text);
+      if (day) return `weekly_${day}`;
+      if (/\b(roz|rozana|daily|din)\b|ದಿನ/i.test(text)) return "daily";
+      if (/mahina|month|ತಿಂಗಳ/i.test(text)) return "monthly";
+      return null;
+    }
+    case "food_included": {
+      const yn = detectYesNo(text);
+      if (yn === "yes") return true;
+      if (yn === "no") return false;
+      return FOOD_RE.test(text) ? true : null;
+    }
+    case "start_date": {
+      if (/\b(aaj|today)\b|ಇಂದು|आज/i.test(text)) return "today";
+      if (/\b(kal|tomorrow)\b|ನಾಳೆ|कल/i.test(text)) return "tomorrow";
+      return matchDay(text);
+    }
+    default:
+      return null;
+  }
+}
+
+/** Mock of RuleExtractor.extract — returns only the fields it actually heard. */
+function extract(
+  transcript: string,
+  _mode: UtteranceMode,
+  expectedField: TermField | null,
+): Partial<Terms> {
+  const heard: Record<string, unknown> = {};
+
+  if (expectedField) {
+    const value = parseField(expectedField, transcript);
+    if (value !== null) heard[expectedField] = value;
+    return heard as Partial<Terms>;
+  }
+
+  // No expected field (initial speak, or a free-form correction): try everything.
+  for (const field of ["rate", "unit", "pay_schedule", "start_date"] as const) {
+    const value = parseField(field, transcript);
+    if (value !== null) heard[field] = value;
+  }
+  if (HOURS_RE.test(transcript)) {
+    const hours = parseNumber(transcript);
+    if (hours !== null) heard.work_hours = hours;
+  }
+  if (FOOD_RE.test(transcript)) {
+    heard.food_included = detectYesNo(transcript) !== "no";
+  }
+  return heard as Partial<Terms>;
+}
+
+// ---- templates (mock of P2's templates.py) -----------------------------------
+
+const QUESTIONS: Record<TermField, Record<Lang, string>> = {
+  rate: {
+    hi: "मज़दूरी कितनी तय हुई है?",
+    kn: "ಸಂಬಳ ಎಷ್ಟು ಅಂತ ಆಗಿದೆ?",
+    en: "How much is the wage?",
+  },
+  unit: {
+    hi: "यह मज़दूरी रोज़ की है, हफ़्ते की, या महीने की?",
+    kn: "ಈ ಸಂಬಳ ದಿನಕ್ಕೆ, ವಾರಕ್ಕೆ, ಅಥವಾ ತಿಂಗಳಿಗೆ?",
+    en: "Is that per day, per week, or per month?",
+  },
+  pay_schedule: {
+    hi: "पैसा कब मिलेगा? रोज़, हर हफ़्ते किसी दिन, या महीने में एक बार?",
+    kn: "ಹಣ ಯಾವಾಗ ಸಿಗುತ್ತದೆ? ದಿನಾ, ವಾರಕ್ಕೊಮ್ಮೆ, ಅಥವಾ ತಿಂಗಳಿಗೊಮ್ಮೆ?",
+    en: "When will the money be paid? Daily, weekly on a day, or monthly?",
+  },
+  work_hours: {
+    hi: "रोज़ कितने घंटे काम होगा?",
+    kn: "ದಿನಕ್ಕೆ ಎಷ್ಟು ಗಂಟೆ ಕೆಲಸ?",
+    en: "How many hours of work per day?",
+  },
+  food_included: {
+    hi: "क्या खाना शामिल है? हाँ या नहीं कहिए।",
+    kn: "ಊಟ ಸೇರಿದೆಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.",
+    en: "Is food included? Say yes or no.",
+  },
+  late_penalty_per_day: {
+    hi: "देर से पैसा देने पर रोज़ कितना जुर्माना? कुछ नहीं तो 'कुछ नहीं' कहिए।",
+    kn: "ತಡವಾಗಿ ಹಣ ಕೊಟ್ಟರೆ ದಿನಕ್ಕೆ ಎಷ್ಟು ದಂಡ? ಇಲ್ಲದಿದ್ದರೆ 'ಏನಿಲ್ಲ' ಹೇಳಿ.",
+    en: "How much late penalty per day? Say 'nothing' if there is none.",
+  },
+  start_date: {
+    hi: "काम कब से शुरू होगा?",
+    kn: "ಕೆಲಸ ಯಾವಾಗ ಶುರು?",
+    en: "When does the work start?",
+  },
+};
+
+const DAY_NAME: Record<string, Record<Lang, string>> = {
+  monday: { hi: "सोमवार", kn: "ಸೋಮವಾರ", en: "Monday" },
+  tuesday: { hi: "मंगलवार", kn: "ಮಂಗಳವಾರ", en: "Tuesday" },
+  wednesday: { hi: "बुधवार", kn: "ಬುಧವಾರ", en: "Wednesday" },
+  thursday: { hi: "गुरुवार", kn: "ಗುರುವಾರ", en: "Thursday" },
+  friday: { hi: "शुक्रवार", kn: "ಶುಕ್ರವಾರ", en: "Friday" },
+  saturday: { hi: "शनिवार", kn: "ಶನಿವಾರ", en: "Saturday" },
+  sunday: { hi: "रविवार", kn: "ಭಾನುವಾರ", en: "Sunday" },
+  today: { hi: "आज", kn: "ಇಂದು", en: "today" },
+  tomorrow: { hi: "कल", kn: "ನಾಳೆ", en: "tomorrow" },
+};
+
+const UNIT_NAME: Record<string, Record<Lang, string>> = {
+  day: { hi: "रोज़", kn: "ದಿನಕ್ಕೆ", en: "per day" },
+  week: { hi: "हफ़्ते", kn: "ವಾರಕ್ಕೆ", en: "per week" },
+  month: { hi: "महीने", kn: "ತಿಂಗಳಿಗೆ", en: "per month" },
+};
+
+/** Template-based readback. No translation API, no AI — contract rule 2.6.7. */
+export function summary(deal: Deal, lang: Lang): string {
+  const t = deal.terms;
+  const a = deal.parties.a.name;
+  const b = deal.parties.b.name;
+  const start = t.start_date ? (DAY_NAME[t.start_date]?.[lang] ?? t.start_date) : "";
+  const unit = t.unit ? UNIT_NAME[t.unit][lang] : "";
+  const payDay = t.pay_schedule?.startsWith("weekly_")
+    ? (DAY_NAME[t.pay_schedule.replace("weekly_", "")]?.[lang] ?? "")
+    : "";
+
+  if (lang === "hi") {
+    const pay =
+      t.pay_schedule === "daily"
+        ? "पेमेंट रोज़।"
+        : t.pay_schedule === "monthly"
+          ? "पेमेंट हर महीने।"
+          : `पेमेंट हर ${payDay}।`;
+    return [
+      `${a} और ${b} के बीच: काम ${start} से शुरू।`,
+      `₹${t.rate} ${unit}, रोज़ ${t.work_hours} घंटे।`,
+      pay,
+      t.food_included ? "खाना शामिल है।" : "खाना शामिल नहीं है।",
+      t.late_penalty_per_day
+        ? `देर से पेमेंट पर ₹${t.late_penalty_per_day} रोज़ अतिरिक्त।`
+        : "देर से पेमेंट पर कोई जुर्माना नहीं।",
+    ].join(" ");
+  }
+
+  if (lang === "kn") {
+    const pay =
+      t.pay_schedule === "daily"
+        ? "ಪ್ರತಿ ದಿನ ಸಂಬಳ."
+        : t.pay_schedule === "monthly"
+          ? "ತಿಂಗಳಿಗೊಮ್ಮೆ ಸಂಬಳ."
+          : `ಪ್ರತಿ ${payDay} ಸಂಬಳ.`;
+    return [
+      `${a} ಮತ್ತು ${b} ನಡುವೆ: ಕೆಲಸ ${start} ಇಂದ ಶುರು.`,
+      `${unit} ₹${t.rate}, ದಿನಕ್ಕೆ ${t.work_hours} ಗಂಟೆ.`,
+      pay,
+      t.food_included ? "ಊಟ ಸೇರಿದೆ." : "ಊಟ ಸೇರಿಲ್ಲ.",
+      t.late_penalty_per_day
+        ? `ತಡವಾಗಿ ಕೊಟ್ಟರೆ ದಿನಕ್ಕೆ ₹${t.late_penalty_per_day} ಹೆಚ್ಚು.`
+        : "ತಡವಾಗಿ ಕೊಟ್ಟರೆ ದಂಡ ಇಲ್ಲ.",
+    ].join(" ");
+  }
+
+  const pay =
+    t.pay_schedule === "daily"
+      ? "Payment every day."
+      : t.pay_schedule === "monthly"
+        ? "Payment every month."
+        : `Payment every ${payDay}.`;
+  return [
+    `Between ${a} and ${b}: work starts ${start}.`,
+    `₹${t.rate} ${unit}, ${t.work_hours} hours a day.`,
+    pay,
+    t.food_included ? "Food is included." : "Food is not included.",
+    t.late_penalty_per_day
+      ? `₹${t.late_penalty_per_day} extra per day if payment is late.`
+      : "No penalty for late payment.",
+  ].join(" ");
+}
+
+/** Mock of gaps.next_question — always asked in Party A's language. */
+export function nextQuestion(deal: Deal): NextQuestion | null {
+  const lang = deal.parties.a.lang;
+  for (const field of REQUIRED_FIELDS) {
+    if (deal.terms[field] === null) {
+      return { field, text: QUESTIONS[field][lang], lang };
+    }
+  }
+  return null;
+}
+
+// ---- mock endpoints ----------------------------------------------------------
+
+export const mockApi = {
+  health: () => delay({ ok: true }),
+
+  config: (): Promise<ConfigResponse> =>
+    delay({ stt: "browser", tts: "browser", extractor: "rules" }),
+
+  createDeal(body: CreateDealRequest): Promise<Deal> {
+    const deal = clone(dealNew) as Deal;
+    deal.id = newId();
+    deal.created_at = now();
+    deal.parties = {
+      a: { name: body.name_a, lang: body.lang_a, role: "employer" },
+      b: { name: body.name_b, lang: body.lang_b, role: "worker" },
+    };
+    deals.set(deal.id, deal);
+    return delay(clone(deal));
+  },
+
+  getDeal(id: string): Promise<Deal> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    return delay(clone(deal));
+  },
+
+  consent(id: string, party: PartyId, transcript: string): Promise<YesNoResponse> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    const result = detectYesNo(transcript);
+    deal.transcripts.push({
+      party,
+      text: transcript,
+      lang: deal.parties[party].lang,
+      mode: "answer",
+      field: null,
+      at: now(),
+    });
+    if (result !== "unclear") deal.consent[party] = result === "yes";
+    return delay({ result, deal: clone(deal) });
+  },
+
+  utterance(
+    id: string,
+    party: PartyId,
+    transcript: string,
+    mode: UtteranceMode,
+    expectedField: TermField | null,
+  ): Promise<UtteranceResponse> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+
+    deal.transcripts.push({
+      party,
+      text: transcript,
+      lang: deal.parties[party].lang,
+      mode,
+      field: expectedField,
+      at: now(),
+    });
+
+    const heard = extract(transcript, mode, expectedField);
+    const terms = deal.terms as unknown as Record<string, unknown>;
+    for (const [field, value] of Object.entries(heard)) {
+      // initial/answer fill nulls only; correction overwrites.
+      if (mode === "correction" || terms[field] === null) terms[field] = value;
+    }
+    if (mode === "correction") {
+      deal.confirmations = { a: null, b: null };
+    }
+
+    const question = nextQuestion(deal);
+    deal.status = question ? "drafting" : "confirming";
+    return delay({ deal: clone(deal), next_question: question });
+  },
+
+  readback(id: string, party: PartyId): Promise<ReadbackResponse> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    const lang = deal.parties[party].lang;
+    return delay({ text: summary(deal, lang), lang });
+  },
+
+  confirm(id: string, party: PartyId, transcript: string): Promise<YesNoResponse> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    const result = detectYesNo(transcript);
+    deal.transcripts.push({
+      party,
+      text: transcript,
+      lang: deal.parties[party].lang,
+      mode: "answer",
+      field: null,
+      at: now(),
+    });
+    if (result !== "unclear") deal.confirmations[party] = result === "yes";
+    return delay({ result, deal: clone(deal) });
+  },
+
+  audio(id: string, _file: Blob): Promise<{ sha256: string }> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    const hash = Array.from(
+      { length: 64 },
+      () => "0123456789abcdef"[Math.floor(Math.random() * 16)],
+    ).join("");
+    deal.audio_hashes.push(hash);
+    return delay({ sha256: hash });
+  },
+
+  seal(id: string): Promise<SealResponse> {
+    const deal = deals.get(id);
+    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (deal.confirmations.a !== true || deal.confirmations.b !== true) {
+      return Promise.reject(new Error("both parties must confirm before sealing"));
+    }
+    const sealedAt = now();
+    // The mock has no SHA-256 of its own; it borrows the fixture's hash so the
+    // Sealed screen has something real-shaped to show. The true hash comes from
+    // the backend (P3's seal.py).
+    const hash = (dealSealed as unknown as Deal).seal!.hash;
+    deal.seal = { hash, sealed_at: sealedAt };
+    deal.status = "sealed";
+    return delay({ hash, sealed_at: sealedAt });
+  },
+
+  receipt(id: string): Promise<Receipt> {
+    const deal = deals.get(id);
+    if (!deal || !deal.seal) return Promise.reject(new Error("deal is not sealed"));
+    const payload: Receipt["payload"] = {
+      id: deal.id,
+      parties: clone(deal.parties),
+      terms: clone(deal.terms),
+      consent: clone(deal.consent),
+      confirmations: clone(deal.confirmations),
+      transcripts: clone(deal.transcripts),
+      audio_hashes: clone(deal.audio_hashes),
+      sealed_at: deal.seal.sealed_at,
+    };
+    return delay({ payload, hash: deal.seal.hash });
+  },
+
+  verify(receipt: Receipt): Promise<VerifyResponse> {
+    const original = deals.get(receipt.payload.id);
+    if (!original || !original.seal) {
+      return delay({
+        valid: false,
+        reason: "No sealed deal with this id was found.",
+        changed_fields: [],
+      });
+    }
+    const originalTerms = original.terms as unknown as Record<string, unknown>;
+    const changed = Object.entries(receipt.payload.terms)
+      .filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(originalTerms[field]))
+      .map(([field, value]) => ({
+        field,
+        receipt_value: value,
+        original_value: originalTerms[field],
+      }));
+
+    if (changed.length > 0 || receipt.hash !== original.seal.hash) {
+      return delay({
+        valid: false,
+        reason: "This receipt does not match the sealed deal.",
+        changed_fields: changed,
+      });
+    }
+    return delay({
+      valid: true,
+      reason: "Seal matches. Nothing was changed.",
+      changed_fields: [],
+    });
+  },
+};
+
+/** Preload a mid-flow fixture so a screen can be built in isolation. */
+export function seedDeal(fixture: Deal): Deal {
+  const deal = clone(fixture);
+  deals.set(deal.id, deal);
+  return clone(deal);
+}
