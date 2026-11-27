@@ -1,0 +1,154 @@
+// Browser speech-to-text (Chrome Web Speech API). Keyless mode depends on this.
+// Auto-stops after ~2 s of silence and hands the final text to onFinal, so a
+// person can just talk and stop talking.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SPEECH_LOCALE } from "../types";
+import type { Lang } from "../types";
+
+const SILENCE_MS = 2000;
+
+function recognitionCtor(): typeof SpeechRecognition | null {
+  if (typeof window === "undefined") return null;
+  return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
+}
+
+export interface UseSTT {
+  /** Start listening in this language. */
+  start: (lang: Lang) => void;
+  /** Stop listening now; whatever was heard is delivered to onFinal. */
+  stop: () => void;
+  /** Clear the visible transcript before the next question. */
+  reset: () => void;
+  /** Final text heard so far in this turn. */
+  transcript: string;
+  /** Words still being revised by the recogniser. */
+  interim: string;
+  listening: boolean;
+  /** False in Firefox and Safari — screens must offer typing instead. */
+  supported: boolean;
+  error: string | null;
+}
+
+export function useSTT(onFinal: (text: string) => void): UseSTT {
+  const [transcript, setTranscript] = useState("");
+  const [interim, setInterim] = useState("");
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const silenceTimer = useRef<number | null>(null);
+  const finalRef = useRef("");
+  // Keep the latest callback without restarting recognition on every render.
+  const onFinalRef = useRef(onFinal);
+  onFinalRef.current = onFinal;
+
+  const supported = recognitionCtor() !== null;
+
+  const clearSilenceTimer = useCallback(() => {
+    if (silenceTimer.current !== null) {
+      window.clearTimeout(silenceTimer.current);
+      silenceTimer.current = null;
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    clearSilenceTimer();
+    recognitionRef.current?.stop();
+  }, [clearSilenceTimer]);
+
+  const reset = useCallback(() => {
+    finalRef.current = "";
+    setTranscript("");
+    setInterim("");
+    setError(null);
+  }, []);
+
+  const start = useCallback(
+    (lang: Lang) => {
+      const Ctor = recognitionCtor();
+      if (!Ctor) {
+        setError("This browser cannot listen. Use Chrome, or type below.");
+        return;
+      }
+      // Starting twice throws; stop the old session first.
+      recognitionRef.current?.abort();
+
+      finalRef.current = "";
+      setTranscript("");
+      setInterim("");
+      setError(null);
+
+      const recognition = new Ctor();
+      recognition.lang = SPEECH_LOCALE[lang];
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      const armSilenceTimer = () => {
+        clearSilenceTimer();
+        silenceTimer.current = window.setTimeout(() => {
+          recognition.stop();
+        }, SILENCE_MS);
+      };
+
+      recognition.onstart = () => {
+        setListening(true);
+        armSilenceTimer();
+      };
+
+      recognition.onresult = (event) => {
+        let pending = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const text = result[0].transcript;
+          if (result.isFinal) {
+            finalRef.current = `${finalRef.current} ${text}`.trim();
+          } else {
+            pending += text;
+          }
+        }
+        setTranscript(finalRef.current);
+        setInterim(pending);
+        armSilenceTimer();
+      };
+
+      recognition.onerror = (event) => {
+        clearSilenceTimer();
+        setListening(false);
+        if (event.error === "no-speech") {
+          setError("I did not hear anything. Try again, or type below.");
+        } else if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          setError("The microphone is blocked. Allow it, or type below.");
+        } else if (event.error !== "aborted") {
+          setError("The microphone stopped working. You can type below.");
+        }
+      };
+
+      recognition.onend = () => {
+        clearSilenceTimer();
+        setListening(false);
+        setInterim("");
+        const heard = finalRef.current.trim();
+        if (heard) onFinalRef.current(heard);
+      };
+
+      recognitionRef.current = recognition;
+      try {
+        recognition.start();
+      } catch {
+        setError("Could not start listening. Try again, or type below.");
+      }
+    },
+    [clearSilenceTimer],
+  );
+
+  useEffect(() => {
+    return () => {
+      clearSilenceTimer();
+      recognitionRef.current?.abort();
+    };
+  }, [clearSilenceTimer]);
+
+  return { start, stop, reset, transcript, interim, listening, supported, error };
+}

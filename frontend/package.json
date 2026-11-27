@@ -10,7 +10,8 @@
     "prebuild": "npm run sync:contract",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:mocks": "node scripts/check-mocks.mjs"
   },
   "dependencies": {
     "qrcode.react": "^4.2.0",
@@ -24,6 +25,7 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^5.0.3",
     "autoprefixer": "^10.4.20",
+    "esbuild": "^0.25.10",
     "eslint": "^9.36.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",

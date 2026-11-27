@@ -111,7 +111,9 @@ function parseNumber(text: string): number | null {
 
 export function detectYesNo(transcript: string): YesNo {
   const text = transcript.toLowerCase();
-  const words = text.split(/[^a-zऀ-ॿಀ-೿]+/).filter(Boolean);
+  // Split on anything that is not a letter or a combining mark, so Devanagari
+  // and Kannada words survive intact.
+  const words = text.split(/[^\p{Letter}\p{Mark}]+/u).filter(Boolean);
   // Any no-word wins: "haan nahi" is a no.
   if (NO_WORDS.some((w) => words.includes(w.toLowerCase()))) return "no";
   if (YES_WORDS.some((w) => (w.includes(" ") ? text.includes(w) : words.includes(w)))) {
