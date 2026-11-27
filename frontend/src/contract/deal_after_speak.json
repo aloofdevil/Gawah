@@ -1,0 +1,47 @@
+{
+  "id": "d_8f2a1c3b",
+  "deal_type": "wage",
+  "status": "drafting",
+  "parties": {
+    "a": {
+      "name": "Suresh",
+      "lang": "hi",
+      "role": "employer"
+    },
+    "b": {
+      "name": "Raju",
+      "lang": "kn",
+      "role": "worker"
+    }
+  },
+  "terms": {
+    "rate": 800,
+    "unit": "day",
+    "pay_schedule": "weekly_saturday",
+    "work_hours": null,
+    "food_included": null,
+    "late_penalty_per_day": null,
+    "start_date": "tomorrow"
+  },
+  "consent": {
+    "a": true,
+    "b": true
+  },
+  "confirmations": {
+    "a": null,
+    "b": null
+  },
+  "transcripts": [
+    {
+      "party": "a",
+      "text": "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
+      "lang": "hi",
+      "mode": "initial",
+      "field": null,
+      "at": "2026-11-28T10:00:00Z"
+    }
+  ],
+  "audio_hashes": [],
+  "seal": null,
+  "created_at": "2026-11-28T09:59:00Z"
+}

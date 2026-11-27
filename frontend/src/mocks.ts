@@ -1,9 +1,10 @@
 // Mock backend for P1. Lets every screen be built and clicked through before the
 // real API exists. Fixtures come from contract/ so P2 and P3 test against the
-// same shapes. Flip USE_MOCK in api.ts to switch to the real backend.
+// same shapes — src/contract/ holds generated copies, kept in step by
+// `npm run sync:contract`. Flip USE_MOCK in api.ts to switch to the real backend.
 
-import dealNew from "../../contract/deal_new.json";
-import dealSealed from "../../contract/deal_sealed.json";
+import dealNew from "./contract/deal_new.json";
+import dealSealed from "./contract/deal_sealed.json";
 import type {
   ConfigResponse,
   CreateDealRequest,

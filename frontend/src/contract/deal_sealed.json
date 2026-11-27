@@ -1,0 +1,90 @@
+{
+  "id": "d_8f2a1c3b",
+  "deal_type": "wage",
+  "status": "sealed",
+  "parties": {
+    "a": {
+      "name": "Suresh",
+      "lang": "hi",
+      "role": "employer"
+    },
+    "b": {
+      "name": "Raju",
+      "lang": "kn",
+      "role": "worker"
+    }
+  },
+  "terms": {
+    "rate": 800,
+    "unit": "day",
+    "pay_schedule": "weekly_saturday",
+    "work_hours": 8,
+    "food_included": true,
+    "late_penalty_per_day": 50,
+    "start_date": "tomorrow"
+  },
+  "consent": {
+    "a": true,
+    "b": true
+  },
+  "confirmations": {
+    "a": true,
+    "b": true
+  },
+  "transcripts": [
+    {
+      "party": "a",
+      "text": "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
+      "lang": "hi",
+      "mode": "initial",
+      "field": null,
+      "at": "2026-11-28T10:00:00Z"
+    },
+    {
+      "party": "a",
+      "text": "8 ghante",
+      "lang": "hi",
+      "mode": "answer",
+      "field": "work_hours",
+      "at": "2026-11-28T10:00:40Z"
+    },
+    {
+      "party": "a",
+      "text": "haan khana milega",
+      "lang": "hi",
+      "mode": "answer",
+      "field": "food_included",
+      "at": "2026-11-28T10:01:05Z"
+    },
+    {
+      "party": "a",
+      "text": "50 rupaye extra roz",
+      "lang": "hi",
+      "mode": "answer",
+      "field": "late_penalty_per_day",
+      "at": "2026-11-28T10:01:30Z"
+    },
+    {
+      "party": "a",
+      "text": "haan manzoor",
+      "lang": "hi",
+      "mode": "answer",
+      "field": null,
+      "at": "2026-11-28T10:02:10Z"
+    },
+    {
+      "party": "b",
+      "text": "ಹೌದು",
+      "lang": "kn",
+      "mode": "answer",
+      "field": null,
+      "at": "2026-11-28T10:02:45Z"
+    }
+  ],
+  "audio_hashes": [],
+  "seal": {
+    "hash": "4c72480c95260bed2f7305f9a4a9dd50c8f08c94328761a2cf24263d1b515730",
+    "sealed_at": "2026-11-28T10:03:00Z"
+  },
+  "created_at": "2026-11-28T09:59:00Z"
+}
