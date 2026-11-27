@@ -1,9 +1,13 @@
-// Mounts the real app in jsdom and walks the whole deal by typing — the path a
-// judge takes when the mic is blocked or the browser is not Chrome.
+// Mounts the real app and walks a whole deal, twice:
 //
-// It is not a substitute for clicking through in Chrome (no speech API, no
-// audio here), but it catches the mistakes a type-check cannot: a screen that
-// crashes on mount, a step that never advances, a seal that never appears.
+//   1. typing, on mocks, with no speech API at all — the Firefox / blocked-mic
+//      path, calling the mock functions in-process.
+//   2. speaking, over real HTTP against the stub backend — exercises useSTT,
+//      useTTS and every URL, body and status code in api.ts.
+//
+// What it still cannot prove: that Chrome's own recogniser hears Hindi and
+// Kannada correctly, and that a real device has a Kannada voice. Those need a
+// person, in Chrome, with a microphone.
 //
 // `npm run smoke`
 
@@ -13,228 +17,366 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createStubServer, loadMocks } from "./stub-server.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
+const STUB_PORT = 8787;
 
-// ---- a browser-shaped environment -------------------------------------------
+// ---- environment -------------------------------------------------------------
 
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-  url: "http://localhost:5173/",
-  pretendToBeVisual: true,
-});
-
-const { window } = dom;
-globalThis.window = window;
-globalThis.document = window.document;
-// Node 24 defines navigator as a getter-only global.
-Object.defineProperty(globalThis, "navigator", {
-  value: window.navigator,
-  configurable: true,
-  writable: true,
-});
-globalThis.HTMLElement = window.HTMLElement;
-globalThis.Element = window.Element;
-globalThis.Node = window.Node;
-globalThis.Event = window.Event;
-globalThis.CustomEvent = window.CustomEvent;
-globalThis.getComputedStyle = window.getComputedStyle;
-globalThis.requestAnimationFrame = window.requestAnimationFrame?.bind(window);
-globalThis.cancelAnimationFrame = window.cancelAnimationFrame?.bind(window);
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-// No speech recognition and no voices: exactly the Firefox / blocked-mic case.
-delete window.SpeechRecognition;
-delete window.webkitSpeechRecognition;
-window.speechSynthesis = undefined;
-
-// ---- build and load ----------------------------------------------------------
-
-const outDir = await mkdtemp(join(tmpdir(), "gawah-smoke-"));
-const outfile = join(outDir, "app.mjs");
-
-await build({
-  stdin: {
-    contents: `
-      export { default as App } from "./src/App";
-      export * as React from "react";
-      export * as ReactDOM from "react-dom/client";
-      export * as act from "react-dom/test-utils";
-    `,
-    resolveDir: root,
-    loader: "tsx",
-  },
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  outfile,
-  jsx: "automatic",
-  loader: { ".json": "json" },
-  define: { "process.env.NODE_ENV": '"development"' },
-  logLevel: "error",
-});
-
-const { App, React, ReactDOM } = await import(pathToFileURL(outfile).href);
-
-// ---- tiny test helpers -------------------------------------------------------
-
-let failures = 0;
-
-function fail(message) {
-  failures += 1;
-  console.log(`FAIL ${message}`);
-}
-
-function text() {
-  return document.getElementById("root").textContent ?? "";
-}
-
-function allByTag(tag) {
-  return Array.from(document.querySelectorAll(tag));
-}
-
-/** Let React flush effects and the mock's 350 ms latency settle. */
-async function settle(ms = 500) {
-  await React.act(async () => {
-    await new Promise((resolve) => window.setTimeout(resolve, ms));
+function installDom() {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/",
+    pretendToBeVisual: true,
   });
-}
+  const { window } = dom;
 
-/** Run an interaction inside act(), then let everything settle. */
-async function interact(fn, ms = 500) {
-  await React.act(async () => {
-    fn();
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.HTMLElement = window.HTMLElement;
+  globalThis.Element = window.Element;
+  globalThis.Node = window.Node;
+  globalThis.Event = window.Event;
+  globalThis.CustomEvent = window.CustomEvent;
+  globalThis.getComputedStyle = window.getComputedStyle;
+  globalThis.requestAnimationFrame = window.requestAnimationFrame?.bind(window);
+  globalThis.cancelAnimationFrame = window.cancelAnimationFrame?.bind(window);
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  // Node 24 makes navigator a getter-only global.
+  Object.defineProperty(globalThis, "navigator", {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
   });
-  await settle(ms);
+
+  return window;
 }
 
-function buttonWith(label) {
-  return allByTag("button").find((node) => node.textContent?.includes(label));
-}
+/** A recogniser and a voice, so the speaking path can be driven from here. */
+function installSpeech(window) {
+  let active = null;
 
-function click(label) {
-  const button = buttonWith(label);
-  if (!button) throw new Error(`no button labelled "${label}"\n--- screen ---\n${text()}`);
-  if (button.disabled) throw new Error(`button "${label}" is disabled`);
-  button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-}
-
-function prototypeFor(node) {
-  if (node instanceof window.HTMLTextAreaElement) return window.HTMLTextAreaElement.prototype;
-  if (node instanceof window.HTMLSelectElement) return window.HTMLSelectElement.prototype;
-  return window.HTMLInputElement.prototype;
-}
-
-/** Set a value the way a person would, so React's onChange sees it. */
-function setValue(node, value) {
-  const setter = Object.getOwnPropertyDescriptor(prototypeFor(node), "value").set;
-  setter.call(node, value);
-  const eventName = node instanceof window.HTMLSelectElement ? "change" : "input";
-  node.dispatchEvent(new window.Event(eventName, { bubbles: true }));
-}
-
-/** Type into the step's "type instead" field and send it. */
-async function say(value) {
-  const field =
-    document.querySelector("textarea") ??
-    allByTag("input").find((node) => node.type !== "file");
-  if (!field) throw new Error(`no text field on screen\n--- screen ---\n${text()}`);
-  await interact(() => setValue(field, value), 0);
-  await interact(() => click("Send"));
-}
-
-/** Wait until a button exists and is enabled — requests take a moment. */
-async function waitForButton(label, attempts = 10) {
-  for (let i = 0; i < attempts; i += 1) {
-    const button = buttonWith(label);
-    if (button && !button.disabled) return;
-    await settle(300);
+  function results(text) {
+    return {
+      resultIndex: 0,
+      results: {
+        length: 1,
+        0: { length: 1, isFinal: true, 0: { transcript: text, confidence: 1 } },
+      },
+    };
   }
+
+  function finish(recognition) {
+    if (active === recognition) active = null;
+    recognition.onend?.(new window.Event("end"));
+  }
+
+  class FakeSpeechRecognition {
+    constructor() {
+      this.lang = "";
+      this.continuous = false;
+      this.interimResults = false;
+      this.maxAlternatives = 1;
+      this.onresult = null;
+      this.onend = null;
+      this.onstart = null;
+      this.onerror = null;
+    }
+
+    start() {
+      active = this;
+      window.setTimeout(() => this.onstart?.(new window.Event("start")), 0);
+    }
+
+    stop() {
+      // Chrome ignores stop() once the session has ended.
+      if (active !== this) return;
+      finish(this);
+    }
+
+    abort() {
+      if (active === this) active = null;
+    }
+  }
+
+  window.SpeechRecognition = FakeSpeechRecognition;
+  globalThis.SpeechRecognition = FakeSpeechRecognition;
+
+  const voices = [
+    { lang: "hi-IN", name: "Hindi test voice" },
+    { lang: "kn-IN", name: "Kannada test voice" },
+    { lang: "en-IN", name: "English test voice" },
+  ];
+
+  const synth = {
+    getVoices: () => voices,
+    speak: (utterance) => window.setTimeout(() => utterance.onend?.(), 0),
+    cancel: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  window.speechSynthesis = synth;
+  globalThis.speechSynthesis = synth;
+
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+      this.onend = null;
+      this.onerror = null;
+    }
+  }
+  window.SpeechSynthesisUtterance = FakeUtterance;
+  globalThis.SpeechSynthesisUtterance = FakeUtterance;
+
+  return {
+    /** Deliver a spoken phrase to whichever step is currently listening. */
+    deliver(text) {
+      if (!active) return false;
+      const recognition = active;
+      recognition.onresult?.(results(text));
+      window.setTimeout(() => finish(recognition), 0);
+      return true;
+    },
+    get listening() {
+      return active !== null;
+    },
+  };
 }
 
-function expect(label, condition) {
-  if (!condition) fail(`${label}\n--- screen ---\n${text().slice(0, 600)}`);
+function removeSpeech(window) {
+  delete window.SpeechRecognition;
+  delete window.webkitSpeechRecognition;
+  delete globalThis.SpeechRecognition;
+  window.speechSynthesis = undefined;
+  globalThis.speechSynthesis = undefined;
+  return null;
+}
+
+// ---- bundling ----------------------------------------------------------------
+
+let bundleCount = 0;
+
+async function loadApp({ useMock, apiBase }) {
+  const outDir = await mkdtemp(join(tmpdir(), "gawah-smoke-"));
+  const outfile = join(outDir, `app-${(bundleCount += 1)}.mjs`);
+
+  await build({
+    stdin: {
+      contents: `
+        export { default as App } from "./src/App";
+        export * as React from "react";
+        export * as ReactDOM from "react-dom/client";
+      `,
+      resolveDir: root,
+      loader: "tsx",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    outfile,
+    jsx: "automatic",
+    loader: { ".json": "json" },
+    define: {
+      "process.env.NODE_ENV": '"development"',
+      "import.meta.env": JSON.stringify({
+        VITE_USE_MOCK: useMock ? "true" : "false",
+        VITE_API_BASE: apiBase,
+      }),
+    },
+    logLevel: "error",
+  });
+
+  const module = await import(pathToFileURL(outfile).href);
+  return { ...module, cleanup: () => rm(outDir, { recursive: true, force: true }) };
 }
 
 // ---- the walk ----------------------------------------------------------------
 
-const container = document.getElementById("root");
-const root_ = ReactDOM.createRoot(container);
+async function walk({ label, useMock, apiBase, voice }) {
+  console.log(`\n— ${label}`);
 
-await React.act(async () => {
-  root_.render(React.createElement(App));
-});
-await settle();
+  const window = installDom();
+  const speech = voice ? installSpeech(window) : removeSpeech(window);
+  const { App, React, ReactDOM, cleanup } = await loadApp({ useMock, apiBase });
 
-expect("app mounts", text().includes("Gawah"));
-expect(
-  "no-speech browsers are told to type",
-  text().includes("Use Chrome for voice") || text().includes("cannot listen"),
-);
+  let failures = 0;
 
-// Setup
-const [nameA, nameB] = allByTag("input").filter((node) => node.type !== "file");
-const [langA, langB] = allByTag("select");
-await interact(() => setValue(nameA, "Suresh"), 0);
-await interact(() => setValue(nameB, "Raju"), 0);
-await interact(() => setValue(langA, "hi"), 0);
-await interact(() => setValue(langB, "kn"), 0);
+  const text = () => document.getElementById("root").textContent ?? "";
+  const allByTag = (tag) => Array.from(document.querySelectorAll(tag));
+  const buttonWith = (name) =>
+    allByTag("button").find((node) => node.textContent?.includes(name));
 
-await interact(() => click("Start the deal"));
-expect("consent asks Suresh first", text().includes("Suresh"));
+  async function settle(ms = 400) {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  }
 
-await say("haan");
-expect("consent moves to Raju", text().includes("Raju"));
+  async function interact(fn, ms = 400) {
+    await React.act(async () => {
+      fn();
+    });
+    await settle(ms);
+  }
 
-await say("houdu");
-expect("speak step reached", text().includes("Suresh") && text().includes("type"));
+  function expect(what, condition) {
+    if (condition) return;
+    failures += 1;
+    console.log(`  FAIL ${what}\n  --- screen ---\n${text().slice(0, 500)}\n`);
+  }
 
-await say("Kal se kaam shuru, 800 rupaye roz, har shanivaar payment");
-expect("rate was heard", text().includes("800"));
-expect("a gap question is asked", text().includes("of 7 terms settled"));
+  function click(name) {
+    const button = buttonWith(name);
+    if (!button) throw new Error(`no button "${name}"\n--- screen ---\n${text()}`);
+    if (button.disabled) throw new Error(`button "${name}" is disabled`);
+    button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  }
 
-// Answer whatever is still missing, one question at a time.
-for (let i = 0; i < 6 && text().includes("terms settled"); i += 1) {
-  if (text().includes("ghante") || text().includes("घंटे")) await say("8 ghante");
-  else if (text().includes("खाना") || text().includes("ಊಟ")) await say("haan khana milega");
-  else if (text().includes("जुर्माना") || text().includes("ದಂಡ")) await say("50 rupaye extra roz");
-  else await say("800 rupaye roz");
+  /** Wait for a button to be enabled, then press it. */
+  async function press(name, attempts = 12) {
+    for (let i = 0; i < attempts; i += 1) {
+      const button = buttonWith(name);
+      if (button && !button.disabled) break;
+      await settle(250);
+    }
+    await interact(() => click(name));
+  }
+
+  function prototypeFor(node) {
+    if (node instanceof window.HTMLTextAreaElement) return window.HTMLTextAreaElement.prototype;
+    if (node instanceof window.HTMLSelectElement) return window.HTMLSelectElement.prototype;
+    return window.HTMLInputElement.prototype;
+  }
+
+  function setValue(node, value) {
+    Object.getOwnPropertyDescriptor(prototypeFor(node), "value").set.call(node, value);
+    const name = node instanceof window.HTMLSelectElement ? "change" : "input";
+    node.dispatchEvent(new window.Event(name, { bubbles: true }));
+  }
+
+  /** Say it out loud when there is a recogniser, otherwise type it. */
+  async function say(value) {
+    if (voice) {
+      for (let i = 0; i < 12; i += 1) {
+        if (speech.listening) {
+          await interact(() => speech.deliver(value), 600);
+          return;
+        }
+        await settle(200);
+      }
+      throw new Error(`nothing was listening for "${value}"\n--- screen ---\n${text()}`);
+    }
+    const field =
+      document.querySelector("textarea") ??
+      allByTag("input").find((node) => node.type !== "file");
+    if (!field) throw new Error(`no text field\n--- screen ---\n${text()}`);
+    await interact(() => setValue(field, value), 0);
+    await interact(() => click("Send"), 600);
+  }
+
+  // --- mount ---
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(App));
+  });
+  await settle(600);
+
+  expect("app mounts", text().includes("Gawah"));
+  if (!voice) {
+    expect("no-speech browsers are told to type", text().includes("cannot listen"));
+  }
+
+  // --- setup ---
+  const [nameA, nameB] = allByTag("input").filter((node) => node.type !== "file");
+  const [langA, langB] = allByTag("select");
+  await interact(() => setValue(nameA, "Suresh"), 0);
+  await interact(() => setValue(nameB, "Raju"), 0);
+  await interact(() => setValue(langA, "hi"), 0);
+  await interact(() => setValue(langB, "kn"), 0);
+  await press("Start the deal");
+
+  expect("consent asks Suresh first", text().includes("Suresh"));
+  await say("haan");
+  expect("consent moves to Raju", text().includes("Raju"));
+  await say("houdu");
+
+  // --- the deal itself ---
+  await say("Kal se kaam shuru, 800 rupaye roz, har shanivaar payment");
+  expect("rate was heard", text().includes("800"));
+  expect("a gap question is asked", text().includes("terms settled"));
+
+  for (let i = 0; i < 6 && text().includes("terms settled"); i += 1) {
+    if (text().includes("घंटे") || text().includes("ಗಂಟೆ")) await say("8 ghante");
+    else if (text().includes("खाना") || text().includes("ಊಟ")) await say("haan khana milega");
+    else if (text().includes("जुर्माना") || text().includes("ದಂಡ")) await say("50 rupaye roz");
+    else await say("800 rupaye roz");
+  }
+
+  expect("readback reached", text().includes("Read back to Suresh"));
+  await press("Suresh has heard it");
+  await say("haan");
+
+  expect("readback to Raju", text().includes("Read back to Raju"));
+  await press("Raju has heard it");
+
+  // --- Raju objects, and the correction must reach both of them ---
+  await say("illa");
+  expect("correction asked for", text().includes("Raju said no"));
+  await say("nahi, 900 rupaye");
+  expect("rate corrected", text().includes("900"));
+  expect("both hear it again", text().includes("Read back to Suresh"));
+
+  await press("Suresh has heard it");
+  await say("haan");
+  await press("Raju has heard it");
+  await say("houdu");
+
+  // --- seal ---
+  expect("seal is offered, not automatic", Boolean(buttonWith("Seal the deal")));
+  await press("Seal the deal");
+  await settle(900);
+
+  expect("deal is sealed", text().includes("Sealed"));
+  expect("whatsapp link present", Boolean(document.querySelector('a[href^="https://wa.me/"]')));
+  expect("qr code rendered", Boolean(document.querySelector("svg")));
+  expect("receipt can be downloaded", Boolean(buttonWith("Download receipt")));
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+
+  console.log(failures === 0 ? "  ok" : `  ${failures} failed`);
+  return failures;
 }
 
-expect("readback reached", text().includes("Read back to Suresh"));
-await waitForButton("Suresh has heard it");
-await interact(() => click("Suresh has heard it"));
+// ---- run both passes ---------------------------------------------------------
 
-await say("haan");
-expect("readback to Raju", text().includes("Read back to Raju"));
-await waitForButton("Raju has heard it");
-await interact(() => click("Raju has heard it"));
+const { module: mocks, cleanup: cleanupMocks } = await loadMocks();
+const server = createStubServer(mocks.mockApi);
+await new Promise((listening) => server.listen(STUB_PORT, "127.0.0.1", listening));
 
-// Raju objects — the correction must reset both confirmations.
-await say("illa");
-expect("correction asked for", text().includes("Raju said no"));
+let failures = 0;
 
-await say("nahi, 900 rupaye");
-expect("rate corrected", text().includes("900"));
-expect("both hear it again", text().includes("Read back to Suresh"));
+failures += await walk({
+  label: "typing, on mocks, no speech API (Firefox / blocked mic)",
+  useMock: true,
+  apiBase: "/api",
+  voice: false,
+});
 
-await waitForButton("Suresh has heard it");
-await interact(() => click("Suresh has heard it"));
-await say("haan");
-await waitForButton("Raju has heard it");
-await interact(() => click("Raju has heard it"));
-await say("houdu");
+failures += await walk({
+  label: "speaking, over HTTP against the stub backend",
+  useMock: false,
+  apiBase: `http://127.0.0.1:${STUB_PORT}/api`,
+  voice: true,
+});
 
-expect("seal is offered, not automatic", Boolean(buttonWith("Seal the deal")));
-await interact(() => click("Seal the deal"), 900);
+await new Promise((closed) => server.close(closed));
+await cleanupMocks();
 
-expect("deal is sealed", text().includes("Sealed"));
-expect("whatsapp link present", Boolean(document.querySelector('a[href^="https://wa.me/"]')));
-expect("qr code rendered", Boolean(document.querySelector("svg")));
-expect("receipt can be downloaded", Boolean(buttonWith("Download receipt")));
-
-await rm(outDir, { recursive: true, force: true });
-
-if (failures === 0) console.log("smoke: full deal completed by typing, sealed, no crashes");
-else console.log(`\nsmoke: ${failures} failed`);
+console.log(
+  failures === 0
+    ? "\nsmoke: both passes completed a full deal and sealed it"
+    : `\nsmoke: ${failures} failed`,
+);
 process.exit(failures === 0 ? 0 : 1);

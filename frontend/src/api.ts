@@ -1,6 +1,9 @@
 // One function per endpoint in the contract (Part 2.5).
-// USE_MOCK = true routes everything to mocks.ts so screens can be built before
-// the backend exists. Sunday morning: flip it to false.
+//
+// Mocks are on by default so screens can be built before the backend exists.
+// Point it at a real backend without touching code:
+//   VITE_USE_MOCK=false npm run dev          (talks to /api, Vite proxies to 8000)
+//   VITE_USE_MOCK=false VITE_API_BASE=http://localhost:8000/api npm run dev
 
 import { mockApi } from "./mocks";
 import type {
@@ -21,9 +24,11 @@ import type {
   YesNoResponse,
 } from "./types";
 
-export const USE_MOCK = true;
+/** Mocks unless explicitly switched off, so a fresh clone always runs. */
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 
-const BASE = "/api";
+/** Same-origin in production; FastAPI serves the API at /api/*. */
+const BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
 /** Carries the backend's {"detail": "..."} message and the HTTP status. */
 export class ApiError extends Error {

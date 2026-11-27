@@ -39,6 +39,10 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const silenceTimer = useRef<number | null>(null);
   const finalRef = useRef("");
+  // One transcript per listening session. Both an auto-stop and an explicit
+  // stop() can end the same session, and a screen that unmounts stops it too —
+  // without this, the last answer gets submitted twice.
+  const deliveredRef = useRef(false);
   // Keep the latest callback without restarting recognition on every render.
   const onFinalRef = useRef(onFinal);
   onFinalRef.current = onFinal;
@@ -59,6 +63,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
 
   const reset = useCallback(() => {
     finalRef.current = "";
+    deliveredRef.current = false;
     setTranscript("");
     setInterim("");
     setError(null);
@@ -75,6 +80,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
       recognitionRef.current?.abort();
 
       finalRef.current = "";
+      deliveredRef.current = false;
       setTranscript("");
       setInterim("");
       setError(null);
@@ -130,7 +136,9 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
         setListening(false);
         setInterim("");
         const heard = finalRef.current.trim();
-        if (heard) onFinalRef.current(heard);
+        if (!heard || deliveredRef.current) return;
+        deliveredRef.current = true;
+        onFinalRef.current(heard);
       };
 
       recognitionRef.current = recognition;
