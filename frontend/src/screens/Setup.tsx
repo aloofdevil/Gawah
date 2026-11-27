@@ -96,6 +96,7 @@ function PartyFields({
         <span className="text-base text-stone-600">Name</span>
         <input
           value={name}
+          maxLength={40}
           onChange={(event) => onName(event.target.value)}
           placeholder={namePlaceholder}
           className="mt-1 w-full rounded-xl border border-stone-300 px-4 py-4 text-speak

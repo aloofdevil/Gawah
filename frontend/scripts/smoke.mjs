@@ -198,7 +198,7 @@ async function loadApp({ useMock, apiBase }) {
 
 // ---- the walk ----------------------------------------------------------------
 
-async function walk({ label, useMock, apiBase, voice }) {
+async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
   console.log(`\n— ${label}`);
 
   const window = installDom();
@@ -304,6 +304,20 @@ async function walk({ label, useMock, apiBase, voice }) {
   expect("consent asks Suresh first", text().includes("Suresh"));
   await say("haan");
   expect("consent moves to Raju", text().includes("Raju"));
+
+  if (refuseConsent) {
+    // Rule 2.6.1: either party saying no stops the deal, and nothing is kept.
+    await say("illa");
+    expect("a refusal stops the deal", text().includes("Deal stopped"));
+    expect("nothing is recorded as agreed", text().includes("Nothing has been recorded"));
+    expect("and it can be started again", Boolean(buttonWith("Start again")));
+
+    await React.act(async () => reactRoot.unmount());
+    await cleanup();
+    console.log(failures === 0 ? "  ok" : `  ${failures} failed`);
+    return failures;
+  }
+
   await say("houdu");
 
   // --- the deal itself ---
@@ -495,6 +509,14 @@ failures += await walk({
   voice: true,
 });
 
+failures += await walk({
+  label: `refusing consent, against ${liveName}`,
+  useMock: false,
+  apiBase: liveBase,
+  voice: false,
+  refuseConsent: true,
+});
+
 failures += await scanTheQr(liveBase);
 
 if (server) await new Promise((closed) => server.close(closed));
@@ -502,7 +524,7 @@ if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: typed, spoke, sealed, and checked the seal from a QR scan"
+    ? "\nsmoke: typed, spoke, refused, sealed, and checked a seal from a QR scan"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

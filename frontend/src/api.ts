@@ -52,10 +52,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
     try {
-      const body = (await response.json()) as { detail?: string };
+      // The contract says {"detail": "..."}; slowapi's rate limiter answers
+      // with {"error": "..."} of its own, so accept either.
+      const body = (await response.json()) as { detail?: string; error?: string };
       if (body?.detail) detail = body.detail;
+      else if (body?.error) detail = body.error;
     } catch {
       // Non-JSON error body; keep the generic message.
+    }
+    if (response.status === 429) {
+      detail = "Too many requests just now. Wait a moment, then try again.";
+    }
+    if (response.status >= 500) {
+      detail = "The server had a problem. Try that again.";
     }
     throw new ApiError(response.status, detail);
   }

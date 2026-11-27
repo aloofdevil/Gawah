@@ -61,6 +61,10 @@ export type FlowAction =
   | { type: "START_CORRECTION"; party: PartyId }
   | { type: "READBACK_DONE"; party: PartyId }
   | { type: "SEALED"; seal: Seal }
+  // The server knows something we do not: consent was refused, or the deal is
+  // already sealed. Jump to the step that matches rather than showing an error
+  // the person can do nothing about.
+  | { type: "RESYNC"; deal: Deal; step: Step }
   | { type: "RESET" };
 
 /** Which party answers the yes/no question on this step, if any. */
@@ -178,6 +182,17 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
             deal: { ...state.deal, status: "sealed", seal: action.seal },
           }
         : state;
+
+    case "RESYNC":
+      return {
+        ...state,
+        deal: action.deal,
+        step: action.step,
+        busy: false,
+        error: null,
+        unclearTries: 0,
+        questionRepeats: 0,
+      };
 
     case "RESET":
       return initialFlowState;

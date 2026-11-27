@@ -58,6 +58,7 @@ export default function TypeInstead({
       {multiline ? (
         <textarea
           rows={3}
+          maxLength={2000}
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
@@ -66,6 +67,7 @@ export default function TypeInstead({
         />
       ) : (
         <input
+          maxLength={2000}
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}

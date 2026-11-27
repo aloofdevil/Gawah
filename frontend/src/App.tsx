@@ -4,8 +4,10 @@
 
 import { useCallback, useEffect, useReducer, useState } from "react";
 import {
+  ApiError,
   createDeal,
   getConfig,
+  getDeal,
   getReadback,
   sealDeal,
   sendConfirm,
@@ -80,14 +82,41 @@ export default function App() {
     };
   }, [deal, step]);
 
-  const run = useCallback(async (work: () => Promise<void>) => {
-    dispatch({ type: "BUSY", busy: true });
+  /**
+   * A 409 means the server's view of the deal has moved past ours — consent was
+   * refused, or it is already sealed (P2's contract notes, items 1 and 6).
+   * Showing a toast would leave the person stuck on a step that can no longer
+   * work, so we fetch the deal and go where it actually is.
+   */
+  const resync = useCallback(async (error: unknown, dealId: string | null) => {
+    if (!(error instanceof ApiError) || error.status !== 409 || !dealId) return false;
+
+    const message = error.message.toLowerCase();
+    const refused = message.includes("consent");
+    const sealed = message.includes("sealed");
+    if (!refused && !sealed) return false;
+
     try {
-      await work();
-    } catch (error) {
-      dispatch({ type: "ERROR", message: (error as Error).message });
+      const current = await getDeal(dealId);
+      dispatch({ type: "RESYNC", deal: current, step: refused ? "STOPPED" : "SEALED" });
+      return true;
+    } catch {
+      return false;
     }
   }, []);
+
+  const run = useCallback(
+    async (work: () => Promise<void>, dealId: string | null = null) => {
+      dispatch({ type: "BUSY", busy: true });
+      try {
+        await work();
+      } catch (error) {
+        if (await resync(error, dealId)) return;
+        dispatch({ type: "ERROR", message: (error as Error).message });
+      }
+    },
+    [resync],
+  );
 
   const start = useCallback(
     (body: CreateDealRequest) => {
@@ -110,7 +139,7 @@ export default function App() {
           result: response.result,
           deal: response.deal,
         });
-      });
+      }, deal.id);
     },
     [deal, run],
   );
@@ -126,7 +155,7 @@ export default function App() {
           result: response.result,
           deal: response.deal,
         });
-      });
+      }, deal.id);
     },
     [deal, run],
   );
@@ -153,7 +182,7 @@ export default function App() {
           deal: response.deal,
           question: response.next_question,
         });
-      });
+      }, deal.id);
     },
     [deal, run, state, step],
   );
@@ -172,7 +201,7 @@ export default function App() {
     void run(async () => {
       const response = await sealDeal(deal.id);
       dispatch({ type: "SEALED", seal: response });
-    });
+    }, deal.id);
   }, [deal, run]);
 
   const party = partyForStep(step);
