@@ -132,7 +132,7 @@ export default function VoiceStep({
         busy={busy}
         multiline={multiline}
         placeholder={placeholder}
-        forceOpen={!stt.supported}
+        noSpeech={!stt.supported}
         onSubmit={(text) => {
           stt.stop();
           submitRef.current(text);

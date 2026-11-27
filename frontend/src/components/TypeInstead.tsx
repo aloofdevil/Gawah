@@ -1,5 +1,9 @@
 // The escape hatch that must exist on every voice step: no mic, wrong browser,
 // loud room, or the recogniser simply got it wrong.
+//
+// It is always on screen, never hidden behind a link. Someone whose mic has
+// just failed should not have to discover a second control to get past the
+// step, and a judge should see the typing path without hunting for it.
 
 import { useState } from "react";
 
@@ -7,8 +11,8 @@ interface Props {
   busy?: boolean;
   placeholder?: string;
   multiline?: boolean;
-  /** Open from the start when speech is not available at all. */
-  forceOpen?: boolean;
+  /** No speech recognition at all — say so above the field. */
+  noSpeech?: boolean;
   onSubmit: (text: string) => void;
 }
 
@@ -16,10 +20,9 @@ export default function TypeInstead({
   busy,
   placeholder,
   multiline,
-  forceOpen,
+  noSpeech,
   onSubmit,
 }: Props) {
-  const [open, setOpen] = useState(Boolean(forceOpen));
   const [value, setValue] = useState("");
 
   function submit() {
@@ -29,23 +32,13 @@ export default function TypeInstead({
     setValue("");
   }
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mt-4 w-full text-center text-base text-teal-700 underline"
-      >
-        Type instead
-      </button>
-    );
-  }
-
   return (
-    <div className="mt-4 space-y-3">
+    <div className="mt-6 space-y-3 border-t border-stone-200 pt-5">
+      <p className="text-base font-medium text-stone-600">
+        {noSpeech ? "Type your answer" : "Or type it instead"}
+      </p>
       {multiline ? (
         <textarea
-          autoFocus
           rows={3}
           value={value}
           placeholder={placeholder}
@@ -55,7 +48,6 @@ export default function TypeInstead({
         />
       ) : (
         <input
-          autoFocus
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}

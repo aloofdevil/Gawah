@@ -172,11 +172,6 @@ export default function App() {
     });
   }, [deal, run]);
 
-  // Both parties have confirmed: seal without making anyone press anything.
-  useEffect(() => {
-    if (step === "SEALED" && deal && !deal.seal && !busy) seal();
-  }, [busy, deal, seal, step]);
-
   const party = partyForStep(step);
   const showButtons = state.unclearTries >= MAX_UNCLEAR_TRIES;
   const unclear = state.unclearTries > 0;
@@ -283,15 +278,29 @@ export default function App() {
         />
       )}
 
-      {step === "SEALED" && deal && (
-        deal.seal ? (
+      {step === "SEALED" &&
+        deal &&
+        (deal.seal ? (
           <Sealed deal={deal} onRestart={() => dispatch({ type: "RESET" })} />
         ) : (
-          <section className="rounded-2xl border border-stone-200 bg-white p-6 text-center">
-            <p className="text-speak">Sealing…</p>
+          <section className="rounded-2xl border border-stone-200 bg-white p-6">
+            <h2 className="text-speak font-semibold">Both said yes</h2>
+            <p className="mt-2 text-lg text-stone-600">
+              {deal.parties.a.name} and {deal.parties.b.name} have each heard the whole
+              deal and agreed. Sealing fixes it in place — after this, nothing can be
+              changed without the check failing.
+            </p>
+            <button
+              type="button"
+              onClick={seal}
+              disabled={busy}
+              className="mt-6 w-full rounded-2xl bg-teal-700 px-6 py-5 text-speak font-semibold
+                         text-white disabled:bg-stone-300 disabled:text-stone-500"
+            >
+              {busy ? "Sealing…" : "Seal the deal"}
+            </button>
           </section>
-        )
-      )}
+        ))}
 
       {deal && step !== "SETUP" && <TermsTable deal={deal} />}
     </main>
