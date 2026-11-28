@@ -202,6 +202,27 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
   }
 }
 
+/**
+ * Where to resume a deal that is already under way — after a reload, or when a
+ * phone is handed over. Derived entirely from the deal, so it needs nothing the
+ * API does not already return.
+ *
+ * A deal still missing terms resumes at SPEAK: `initial` only fills empty
+ * fields, so re-stating the deal cannot overwrite anything already agreed, and
+ * whatever is still missing comes back as a gap question.
+ */
+export function stepForDeal(deal: Deal): Step {
+  if (deal.status === "sealed") return "SEALED";
+  if (deal.consent.a === false || deal.consent.b === false) return "STOPPED";
+  if (deal.consent.a !== true) return "CONSENT_A";
+  if (deal.consent.b !== true) return "CONSENT_B";
+  if (deal.status === "confirming") {
+    // Anyone who has not confirmed hears the whole deal again first.
+    return deal.confirmations.a !== true ? "READBACK_A" : "READBACK_B";
+  }
+  return "SPEAK";
+}
+
 /** Progress bar: the visible steps, in order. */
 export const PROGRESS_STEPS: Step[] = [
   "SETUP",

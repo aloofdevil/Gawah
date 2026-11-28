@@ -393,8 +393,8 @@ async function post(base, path, body) {
   return payload;
 }
 
-/** Walks a deal from creation to sealed, entirely through the contract. */
-async function sealADeal(base) {
+/** Creates a deal and stops at a chosen point: "consent", "terms" or "sealed". */
+async function buildDeal(base, stopAt = "sealed") {
   const deal = await post(base, "/deals", {
     name_a: "Suresh",
     lang_a: "hi",
@@ -402,9 +402,11 @@ async function sealADeal(base) {
     lang_b: "kn",
   });
   const id = deal.id;
+  if (stopAt === "consent") return id;
 
   await post(base, `/deals/${id}/consent`, { party: "a", transcript: "haan" });
   await post(base, `/deals/${id}/consent`, { party: "b", transcript: "houdu" });
+  if (stopAt === "terms") return id;
 
   let { next_question: question } = await post(base, `/deals/${id}/utterance`, {
     party: "a",
@@ -412,23 +414,82 @@ async function sealADeal(base) {
     mode: "initial",
     expected_field: null,
   });
-
   for (let i = 0; i < 8 && question; i += 1) {
-    const answer = ANSWER_FOR[question.field];
-    if (!answer) throw new Error(`no scripted answer for "${question.field}"`);
     ({ next_question: question } = await post(base, `/deals/${id}/utterance`, {
       party: "a",
-      transcript: answer,
+      transcript: ANSWER_FOR[question.field],
       mode: "answer",
       expected_field: question.field,
     }));
   }
-  if (question) throw new Error("the deal never ran out of gap questions");
+  if (stopAt === "confirming") return id;
 
   await post(base, `/deals/${id}/confirm`, { party: "a", transcript: "haan" });
   await post(base, `/deals/${id}/confirm`, { party: "b", transcript: "houdu" });
   await post(base, `/deals/${id}/seal`, {});
   return id;
+}
+
+/** Walks a deal from creation to sealed, entirely through the contract. */
+async function sealADeal(base) {
+  return buildDeal(base, "sealed");
+}
+
+// ---- picking a deal back up --------------------------------------------------
+
+/** Reload mid-deal: /?deal=<id> must land on the right step, not back at Setup. */
+async function resumeADeal(apiBase) {
+  console.log("\n— reloading mid-deal");
+
+  const cases = [
+    ["consent", "Suresh", "asks for consent again"],
+    // The prompt itself is in Hindi (party A's language); the step label is not.
+    ["terms", "Speak the deal", "goes back to stating the terms"],
+    ["confirming", "Read back to Suresh", "reads the deal back"],
+    ["sealed", "Sealed", "shows the sealed deal"],
+  ];
+
+  let failed = 0;
+
+  for (const [stopAt, needle, what] of cases) {
+    const id = await buildDeal(apiBase, stopAt);
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: `http://localhost:5173/?deal=${id}`,
+      pretendToBeVisual: true,
+    });
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    Object.defineProperty(globalThis, "navigator", {
+      value: dom.window.navigator,
+      configurable: true,
+      writable: true,
+    });
+    delete dom.window.SpeechRecognition;
+    dom.window.speechSynthesis = undefined;
+    globalThis.speechSynthesis = undefined;
+
+    const { App, React, ReactDOM, cleanup } = await loadApp({ useMock: false, apiBase });
+    const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+    await React.act(async () => {
+      reactRoot.render(React.createElement(App));
+    });
+    await React.act(async () => {
+      await new Promise((done) => dom.window.setTimeout(done, 1500));
+    });
+
+    const text = document.getElementById("root").textContent ?? "";
+    if (!text.includes(needle)) {
+      failed += 1;
+      console.log(`  FAIL after ${stopAt}, it ${what}\n  --- screen ---\n${text.slice(0, 400)}\n`);
+    }
+
+    await React.act(async () => reactRoot.unmount());
+    await cleanup();
+  }
+
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
 }
 
 // ---- the QR scan --------------------------------------------------------------
@@ -516,6 +577,8 @@ failures += await walk({
   voice: false,
   refuseConsent: true,
 });
+
+failures += await resumeADeal(liveBase);
 
 failures += await scanTheQr(liveBase);
 

@@ -26,6 +26,7 @@ import {
   initialFlowState,
   MAX_UNCLEAR_TRIES,
   partyForStep,
+  stepForDeal,
 } from "./flow";
 import Clarify from "./screens/Clarify";
 import Confirm from "./screens/Confirm";
@@ -42,6 +43,45 @@ import type {
   PartyId,
   ReadbackResponse,
 } from "./types";
+
+/**
+ * A deal in progress survives a reload: the id goes in the URL and in session
+ * storage, so a dropped connection or an accidental refresh on someone's phone
+ * does not throw away a half-finished agreement.
+ */
+const DEAL_KEY = "gawah.deal";
+
+function rememberDeal(id: string) {
+  try {
+    window.sessionStorage.setItem(DEAL_KEY, id);
+  } catch {
+    // Private browsing; the URL still carries it.
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set("deal", id);
+  window.history.replaceState(null, "", url.toString());
+}
+
+function forgetDeal() {
+  try {
+    window.sessionStorage.removeItem(DEAL_KEY);
+  } catch {
+    // nothing to clear
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete("deal");
+  window.history.replaceState(null, "", url.toString());
+}
+
+function dealInProgress(): string | null {
+  const fromUrl = new URLSearchParams(window.location.search).get("deal");
+  if (fromUrl) return fromUrl;
+  try {
+    return window.sessionStorage.getItem(DEAL_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [state, dispatch] = useReducer(flowReducer, initialFlowState);
@@ -63,6 +103,23 @@ export default function App() {
     getConfig()
       .then(setConfig)
       .catch(() => setConfig(null));
+  }, []);
+
+  // Resume a deal that was already under way.
+  useEffect(() => {
+    const id = dealInProgress();
+    if (!id) return;
+    let cancelled = false;
+    getDeal(id)
+      .then((existing) => {
+        if (cancelled) return;
+        rememberDeal(existing.id);
+        dispatch({ type: "RESYNC", deal: existing, step: stepForDeal(existing) });
+      })
+      .catch(() => forgetDeal());
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Fetch the readback text whenever we land on a readback step.
@@ -122,6 +179,7 @@ export default function App() {
     (body: CreateDealRequest) => {
       void run(async () => {
         const created = await createDeal(body);
+        rememberDeal(created.id);
         dispatch({ type: "DEAL_CREATED", deal: created });
       });
     },
@@ -204,6 +262,11 @@ export default function App() {
     }, deal.id);
   }, [deal, run]);
 
+  const restart = useCallback(() => {
+    forgetDeal();
+    dispatch({ type: "RESET" });
+  }, []);
+
   const party = partyForStep(step);
   const showButtons = state.unclearTries >= MAX_UNCLEAR_TRIES;
   const unclear = state.unclearTries > 0;
@@ -234,7 +297,7 @@ export default function App() {
           </p>
           <button
             type="button"
-            onClick={() => dispatch({ type: "RESET" })}
+            onClick={() => restart()}
             className="mt-6 w-full rounded-2xl bg-stone-800 px-6 py-4 text-lg text-white"
           >
             Start again
@@ -308,7 +371,7 @@ export default function App() {
       {step === "SEALED" &&
         deal &&
         (deal.seal ? (
-          <Sealed deal={deal} onRestart={() => dispatch({ type: "RESET" })} />
+          <Sealed deal={deal} onRestart={() => restart()} />
         ) : (
           <section className="rounded-2xl border border-stone-200 bg-white p-6">
             <h2 className="text-speak font-semibold">Both said yes</h2>
@@ -342,7 +405,7 @@ export default function App() {
           type="button"
           onClick={() => {
             tts.cancel();
-            dispatch({ type: "RESET" });
+            restart();
           }}
           className="mt-6 w-full py-2 text-center text-base text-stone-400 underline"
         >

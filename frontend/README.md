@@ -51,7 +51,10 @@ times over:
 1. **by typing, with no speech API at all** — the Firefox and blocked-mic path
 2. **by speaking, over HTTP against the stub** — exercises `useSTT`, `useTTS`
    and every URL, body and status code in `api.ts`
-3. **by scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
+3. **refusing consent** — a "no" must stop the deal and keep nothing
+4. **reloading mid-deal** — `/?deal=…` resumes at the right step, from four
+   different points in the flow
+5. **scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a
