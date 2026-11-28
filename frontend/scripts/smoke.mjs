@@ -170,6 +170,7 @@ async function loadApp({ useMock, apiBase }) {
       contents: `
         export { default as App } from "./src/App";
         export { default as Verify } from "./src/screens/Verify";
+        export { default as Check } from "./src/screens/Check";
         export * as React from "react";
         export * as ReactDOM from "react-dom/client";
       `,
@@ -660,6 +661,103 @@ async function scanTheQr(apiBase) {
   return failed;
 }
 
+// ---- the device check page ----------------------------------------------------
+
+/**
+ * /check is the page a human opens in Chrome before the demo. It is also the
+ * one page whose whole job is to report the truth about the device, so a
+ * mistake in it is worse than no page: it would tell us Hindi works when it
+ * does not. This drives it with the fake recogniser and checks it reports what
+ * actually came back.
+ */
+async function theDeviceCheck(apiBase) {
+  console.log("\n— the device check page");
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/check",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.Event = window.Event;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, "navigator", {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
+  });
+  const speech = installSpeech(window);
+
+  const { Check, React, ReactDOM, cleanup } = await loadApp({ useMock: false, apiBase });
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Check));
+  });
+
+  const text = () => document.getElementById("root").textContent ?? "";
+  let failed = 0;
+  function expect(what, condition) {
+    if (condition) return;
+    failed += 1;
+    console.log(`  FAIL ${what}\n  --- screen ---\n${text().slice(0, 600)}\n`);
+  }
+
+  async function settle(ms = 400) {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  }
+
+  await settle(200);
+
+  expect("it reports that this browser can listen", text().includes("Can listen"));
+  expect("it names all three languages", text().includes("ಕನ್ನಡ") && text().includes("हिंदी"));
+  expect("it shows the sentence to say", text().includes("800"));
+
+  // Say the Hindi sentence, in the script Chrome would actually return.
+  const sayIt = [...document.querySelectorAll("button")].filter(
+    (button) => button.textContent.trim() === "Say it",
+  );
+  expect("there is a button per language", sayIt.length === 3);
+  if (sayIt.length === 0) {
+    await React.act(async () => reactRoot.unmount());
+    await cleanup();
+    removeSpeech(window);
+    console.log(`  ${failed + 1} failed`);
+    return failed + 1;
+  }
+
+  await React.act(async () => {
+    sayIt[0].click();
+  });
+  await settle(100);
+  expect("it starts listening", speech.listening);
+
+  await React.act(async () => {
+    speech.deliver("कल से काम शुरू, ८०० रुपये रोज़, हर शनिवार पेमेंट");
+  });
+  await settle(1500);
+
+  const after = text();
+  expect("it shows what it heard", after.includes("It heard") && after.includes("शनिवार"));
+  expect("it shows the terms it understood", after.includes("It understood"));
+  expect("the rate came through", after.includes("800"));
+  expect("the unit came through", after.includes("day"));
+  expect("it reaches a verdict", after.includes("This language works"));
+  // The report is what a human pastes into the group chat, so it has to carry
+  // the answer and not just the transcript.
+  expect("the report grades the language", after.includes("hi: good"));
+  expect("the report carries the terms", after.includes("rate=800"));
+  expect("the untested languages say so", after.includes("kn: not tested"));
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  removeSpeech(window);
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
 // ---- run the passes ----------------------------------------------------------
 
 // The stub only runs when there is no real backend to talk to.
@@ -702,12 +800,14 @@ failures += await loseTheRace(liveBase);
 
 failures += await scanTheQr(liveBase);
 
+failures += await theDeviceCheck(liveBase);
+
 if (server) await new Promise((closed) => server.close(closed));
 if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: all six passes completed"
+    ? "\nsmoke: all seven passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

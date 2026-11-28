@@ -178,6 +178,84 @@ for (const [text, expected] of [
   ]);
 }
 
+// The refusals the backend makes. A mock that accepts what the backend rejects
+// is how a flow works all week in dev and breaks the first time it runs live.
+async function refusal(label, run, status, message) {
+  try {
+    await run();
+    check(label, "accepted", `${status} ${message}`);
+  } catch (caught) {
+    check(label, `${caught.status} ${caught.message}`, `${status} ${message}`);
+  }
+}
+
+{
+  const bare = await mockApi.createDeal({
+    name_a: "Suresh",
+    lang_a: "hi",
+    name_b: "Raju",
+    lang_b: "kn",
+  });
+  await refusal(
+    "refuses an utterance before consent",
+    () => mockApi.utterance(bare.id, "a", "800 roz", "initial", null),
+    409,
+    "both parties must give consent first",
+  );
+  await refusal(
+    "404s an unknown deal",
+    () => mockApi.getDeal("d_00000000"),
+    404,
+    "deal not found",
+  );
+}
+
+{
+  const stopped = await mockApi.createDeal({
+    name_a: "Suresh",
+    lang_a: "hi",
+    name_b: "Raju",
+    lang_b: "kn",
+  });
+  await mockApi.consent(stopped.id, "a", "haan");
+  await mockApi.consent(stopped.id, "b", "nahi");
+  for (const [label, run] of [
+    ["refuses an utterance on a stopped deal", () =>
+      mockApi.utterance(stopped.id, "a", "800 roz", "initial", null)],
+    ["refuses more consent on a stopped deal", () =>
+      mockApi.consent(stopped.id, "a", "haan")],
+    ["refuses a confirmation on a stopped deal", () =>
+      mockApi.confirm(stopped.id, "a", "haan")],
+  ]) {
+    await refusal(label, run, 409, "deal stopped: consent was refused");
+  }
+}
+
+{
+  const id = await newDeal();
+  await mockApi.utterance(
+    id,
+    "a",
+    "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment",
+    "initial",
+    null,
+  );
+  await mockApi.utterance(id, "a", "8 ghante", "answer", "work_hours");
+  await mockApi.utterance(id, "a", "haan khana milega", "answer", "food_included");
+  await mockApi.utterance(id, "a", "kuch nahi", "answer", "late_penalty_per_day");
+  await mockApi.confirm(id, "a", "haan");
+  await mockApi.confirm(id, "b", "houdu");
+  await mockApi.seal(id);
+
+  await refusal(
+    "refuses a correction after sealing",
+    () => mockApi.utterance(id, "a", "900 rupaye", "correction", "rate"),
+    409,
+    "deal is sealed and can no longer change",
+  );
+  await refusal("refuses a second seal", () => mockApi.seal(id), 409, "deal is already sealed");
+}
+
 // Gap questions come in the contract's order.
 {
   const id = await newDeal();

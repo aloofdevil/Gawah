@@ -24,6 +24,7 @@ import type {
   YesNoResponse,
 } from "./types";
 import { REQUIRED_FIELDS } from "./types";
+import { ApiError } from "./errors";
 
 const LATENCY_MS = 350;
 
@@ -50,28 +51,80 @@ function newId(): string {
 
 const deals = new Map<string, Deal>();
 
+// ---- the refusals the backend makes, with its wording ------------------------
+//
+// A mock that accepts what the backend rejects is a trap: the flow works all
+// week in dev and breaks the first time it runs for real. These three are the
+// backend's own 409s, matched message for message, because App.tsx reads the
+// message to decide whether a stale deal was refused or sealed.
+
+function refuseIfClosed(deal: Deal): ApiError | null {
+  if (deal.consent.a === false || deal.consent.b === false) {
+    return new ApiError(409, "deal stopped: consent was refused");
+  }
+  if (deal.status === "sealed") {
+    return new ApiError(409, "deal is sealed and can no longer change");
+  }
+  return null;
+}
+
+function refuseIfNoConsent(deal: Deal): ApiError | null {
+  if (deal.consent.a !== true || deal.consent.b !== true) {
+    return new ApiError(409, "both parties must give consent first");
+  }
+  return null;
+}
+
 // ---- word lists (mirror of P2's rules.py, good enough for mock testing) ------
 
+// Both scripts and both spellings: Chrome writes "haan" as हाँ or हां depending
+// on the utterance, and either one is a yes.
 const YES_WORDS = [
   "haan", "ha", "haa", "ji", "manzoor", "theek hai", "sahi hai", "bilkul",
   "ಹೌದು", "ಸರಿ", "houdu", "sari", "ok", "okay",
-  "yes", "हाँ", "ठीक",
+  "yes", "हाँ", "हां", "जी", "मंज़ूर", "मंजूर", "ठीक", "बिल्कुल",
 ];
 const NO_WORDS = [
   "nahi", "nahin", "na", "galat", "mat", "ಇಲ್ಲ", "illa",
-  "beda", "no", "wrong", "नहीं", "गलत",
+  "beda", "no", "wrong", "नहीं", "नही", "ना", "गलत", "ಬೇಡ",
 ];
 
+// Chrome's recogniser returns the speaker's own script, not romanization: hi-IN
+// gives Devanagari, kn-IN gives Kannada, and spoken numbers often arrive as
+// native digits ("२००"). P2's rules.py handles all of that, so the mock has to
+// as well — otherwise the keyless dev path disagrees with the backend about
+// what was said, which is the one thing a mock must never do.
 const NUMBER_WORDS: Record<string, number> = {
+  // romanized
   ek: 1, do: 2, teen: 3, char: 4, paanch: 5, panch: 5, chhe: 6, che: 6,
-  saat: 7, aath: 8, nau: 9, das: 10, bees: 20, pachaas: 50, pachas: 50,
-  sau: 100, hazaar: 1000, hazar: 1000,
+  saat: 7, aath: 8, nau: 9, das: 10, barah: 12, pandrah: 15, bees: 20,
+  pachaas: 50, pachas: 50, sau: 100, hazaar: 1000, hazar: 1000,
+  // english
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+  nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, fifty: 50,
+  hundred: 100, thousand: 1000,
+  // hindi
+  एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, पाँच: 5, छह: 6, छे: 6,
+  सात: 7, आठ: 8, नौ: 9, दस: 10, बारह: 12, पंद्रह: 15, पन्द्रह: 15,
+  बीस: 20, पचास: 50, सौ: 100, हज़ार: 1000, हजार: 1000,
+  // kannada
+  ಒಂದು: 1, ಎರಡು: 2, ಮೂರು: 3, ನಾಲ್ಕು: 4, ಐದು: 5, ಆರು: 6, ಏಳು: 7,
+  ಎಂಟು: 8, ಒಂಬತ್ತು: 9, ಹತ್ತು: 10, ಇಪ್ಪತ್ತು: 20, ಐವತ್ತು: 50,
+  ನೂರು: 100, ಸಾವಿರ: 1000,
 };
 
+/** "२००" and "೨೦೦" are both 200. JavaScript's \d is ASCII only. */
+function toAsciiDigits(text: string): string {
+  return text.replace(/[०-९೦-೯]/g, (ch) => {
+    const code = ch.codePointAt(0)!;
+    return String(code - (code >= 0x0ce6 ? 0x0ce6 : 0x0966));
+  });
+}
+
 const UNIT_WORDS: Array<[RegExp, Terms["unit"]]> = [
-  [/\b(roz|rozana|din|daily)\b|ದಿನ/i, "day"],
-  [/\b(hafta|hafte|week|weekly)\b|ವಾರ/i, "week"],
-  [/\b(mahina|mahine|month|monthly)\b|ತಿಂಗಳ/i, "month"],
+  [/\b(roz|rozana|rozaana|din|daily|days?)\b|रोज|दिन|ದಿನ/i, "day"],
+  [/\b(hafta|hafte|haftaa|saptah|weekly|weeks?)\b|हफ्त|हफ़्त|सप्ताह|ವಾರ/i, "week"],
+  [/\b(mahina|mahine|maheena|monthly|months?)\b|महीन|महिन|माह|ತಿಂಗಳ/i, "month"],
 ];
 
 const DAY_WORDS: Array<[RegExp, string]> = [
@@ -84,12 +137,22 @@ const DAY_WORDS: Array<[RegExp, string]> = [
   [/ravivaar|raviwar|sunday|रविवार|ಭಾನುವಾರ/i, "sunday"],
 ];
 
-/** "aath sau" -> 800, "ek hazaar" -> 1000, "800" -> 800. */
-function parseNumber(text: string): number | null {
+/** "aath sau" -> 800, "आठ सौ" -> 800, "२००" -> 200, "1,200" -> 1200. */
+function parseNumber(input: string): number | null {
+  // Native digits first, then a thousands separator inside a number.
+  const text = toAsciiDigits(input).replace(/(\d),(?=\d)/g, "$1");
   const digits = text.match(/\d+/);
-  if (digits) return parseInt(digits[0], 10);
+  if (digits) {
+    const value = parseInt(digits[0], 10);
+    // "8 sau", "८ सौ" — a digit followed by a multiplier word.
+    const after = text.slice(text.indexOf(digits[0]) + digits[0].length);
+    if (/^\s*(sau|hundred|सौ|ನೂರು)\b/i.test(after)) return value * 100;
+    if (/^\s*(hazaar|hazar|thousand|हज़ार|हजार|ಸಾವಿರ)\b/i.test(after)) return value * 1000;
+    return value;
+  }
 
-  const tokens = text.toLowerCase().split(/[^a-z]+/);
+  // Letters and combining marks only, so Devanagari and Kannada words survive.
+  const tokens = text.toLowerCase().split(/[^\p{Letter}\p{Mark}]+/u);
   let total = 0;
   let current = 0;
   let seen = false;
@@ -132,8 +195,8 @@ function matchDay(text: string): string | null {
   return null;
 }
 
-const FOOD_RE = /khana|ಊಟ|खाना|food/i;
-const HOURS_RE = /ghante|ghanta|ಗಂಟೆ|घंटे|hour/i;
+const FOOD_RE = /khana|ಊಟ|खाना|भोजन|food|meals?/i;
+const HOURS_RE = /ghante|ghanta|ಗಂಟೆ|घंट|hours?/i;
 
 function parseField(field: TermField, text: string): unknown {
   switch (field) {
@@ -141,7 +204,11 @@ function parseField(field: TermField, text: string): unknown {
     case "work_hours":
       return parseNumber(text);
     case "late_penalty_per_day": {
-      if (/kuch\s*nahi|kuchh\s*nahi|nothing|ಏನಿಲ್ಲ|कुछ\s*नहीं/i.test(text)) {
+      if (
+        /kuch\s*nahi|kuchh\s*nahi|nothing|none|nil|zero|ಏನಿಲ್ಲ|ಏನೂ ಇಲ್ಲ|कुछ\s*नहीं|शून्य/i.test(
+          text,
+        )
+      ) {
         return 0;
       }
       const n = parseNumber(text);
@@ -153,8 +220,8 @@ function parseField(field: TermField, text: string): unknown {
     case "pay_schedule": {
       const day = matchDay(text);
       if (day) return `weekly_${day}`;
-      if (/\b(roz|rozana|daily|din)\b|ದಿನ/i.test(text)) return "daily";
-      if (/mahina|month|ತಿಂಗಳ/i.test(text)) return "monthly";
+      if (/\b(roz|rozana|daily|din)\b|रोज|दिन|प्रतिदिन|ದಿನ/i.test(text)) return "daily";
+      if (/mahina|month|महीन|महिन|माह|ತಿಂಗಳ/i.test(text)) return "monthly";
       return null;
     }
     case "food_included": {
@@ -357,13 +424,15 @@ export const mockApi = {
 
   getDeal(id: string): Promise<Deal> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
     return delay(clone(deal));
   },
 
   consent(id: string, party: PartyId, transcript: string): Promise<YesNoResponse> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    const refusal = refuseIfClosed(deal);
+    if (refusal) return Promise.reject(refusal);
     const result = detectYesNo(transcript);
     deal.transcripts.push({
       party,
@@ -385,7 +454,9 @@ export const mockApi = {
     expectedField: TermField | null,
   ): Promise<UtteranceResponse> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    const refusal = refuseIfClosed(deal) ?? refuseIfNoConsent(deal);
+    if (refusal) return Promise.reject(refusal);
 
     deal.transcripts.push({
       party,
@@ -413,14 +484,16 @@ export const mockApi = {
 
   readback(id: string, party: PartyId): Promise<ReadbackResponse> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
     const lang = deal.parties[party].lang;
     return delay({ text: summary(deal, lang), lang });
   },
 
   confirm(id: string, party: PartyId, transcript: string): Promise<YesNoResponse> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    const refusal = refuseIfClosed(deal) ?? refuseIfNoConsent(deal);
+    if (refusal) return Promise.reject(refusal);
     const result = detectYesNo(transcript);
     deal.transcripts.push({
       party,
@@ -436,7 +509,10 @@ export const mockApi = {
 
   audio(id: string, _file: Blob): Promise<{ sha256: string }> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    if (deal.status === "sealed") {
+      return Promise.reject(new ApiError(409, "deal is sealed and cannot be changed"));
+    }
     const hash = Array.from(
       { length: 64 },
       () => "0123456789abcdef"[Math.floor(Math.random() * 16)],
@@ -447,9 +523,12 @@ export const mockApi = {
 
   seal(id: string): Promise<SealResponse> {
     const deal = deals.get(id);
-    if (!deal) return Promise.reject(new Error("deal not found"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    if (deal.status === "sealed") {
+      return Promise.reject(new ApiError(409, "deal is already sealed"));
+    }
     if (deal.confirmations.a !== true || deal.confirmations.b !== true) {
-      return Promise.reject(new Error("both parties must confirm before sealing"));
+      return Promise.reject(new ApiError(409, "both parties must confirm before sealing"));
     }
     const sealedAt = now();
     // The mock has no SHA-256 of its own; it borrows the fixture's hash so the
@@ -463,7 +542,8 @@ export const mockApi = {
 
   receipt(id: string): Promise<Receipt> {
     const deal = deals.get(id);
-    if (!deal || !deal.seal) return Promise.reject(new Error("deal is not sealed"));
+    if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
+    if (!deal.seal) return Promise.reject(new ApiError(409, "deal is not sealed yet"));
     const payload: Receipt["payload"] = {
       id: deal.id,
       parties: clone(deal.parties),

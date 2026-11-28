@@ -30,16 +30,10 @@ export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 /** Same-origin in production; FastAPI serves the API at /api/*. */
 const BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
-/** Carries the backend's {"detail": "..."} message and the HTTP status. */
-export class ApiError extends Error {
-  status: number;
-
-  constructor(status: number, detail: string) {
-    super(detail);
-    this.name = "ApiError";
-    this.status = status;
-  }
-}
+// Defined in errors.ts so mocks.ts can throw it too; re-exported here because
+// this is where callers expect to find it.
+export { ApiError } from "./errors";
+import { ApiError } from "./errors";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;

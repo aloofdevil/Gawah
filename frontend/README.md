@@ -40,8 +40,9 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | --- | --- |
 | `npm run build` | Types compile and the bundle builds |
 | `npm run lint` | ESLint is clean |
-| `npm run check:mocks` | All nine Part 4 test sentences give the right terms |
-| `npm run smoke` | The app completes a whole deal three different ways |
+| `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
+| `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
+| `npm run smoke` | The app completes a whole deal, seven ways |
 
 `npm run smoke` mounts the real app in jsdom and walks a full deal — setup, both
 consents, the spoken sentence, every gap question, readback to each party, a
@@ -57,10 +58,31 @@ times over:
 5. **losing a race** — the deal is stopped or sealed from another device while
    this screen is open; the 409 must move the screen, not show a dead end
 6. **scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
+7. **the device check page** — `/check` must report what actually came back, not
+   what we hoped would
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a
-microphone.**
+microphone** — which is what `/check` is for.
+
+## `/check` — before the demo
+
+Open `/check` in the browser you plan to demo with. It reports whether this
+browser can listen, which of the three languages have a voice installed, and
+then — the part that matters — what the recogniser actually heard and which terms
+the extractor pulled out of it. It posts through the real API, so it tests the
+whole chain and not just the microphone, and **Copy report** gives you something
+to paste into the group chat.
+
+It exists because Chrome's recogniser returns the speaker's own script: hi-IN
+gives Devanagari, kn-IN gives Kannada, and spoken numbers often arrive as native
+digits (`२००`). A transcript we cannot extract from is not a transcription
+problem, it is a broken deal, so it is worth knowing which languages work on the
+actual device half an hour before the demo rather than during it.
+
+`npm run check:parity` is the automated half of the same worry: it holds the mock
+extractor to what the real backend answered, case by case, in those scripts. See
+`docs/P1_FINDINGS.md` for what that turned up.
 
 ## Layout
 
@@ -76,7 +98,7 @@ src/
 ├─ components/      VoiceStep · MicButton · TranscriptBox · TypeInstead ·
 │                   YesNoButtons · ProviderBanner · Progress · Spinner · Toast
 └─ screens/         Setup Consent Speak Clarify Readback Confirm Correction
-                    Sealed Verify
+                    Sealed Verify Check
 ```
 
 ### Two rules this code keeps

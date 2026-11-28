@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "check:mocks": "node scripts/check-mocks.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "stub": "node scripts/stub-server.mjs"
+    "stub": "node scripts/stub-server.mjs",
+    "check:parity": "node scripts/check-parity.mjs"
   },
   "dependencies": {
     "qrcode.react": "^4.2.0",
