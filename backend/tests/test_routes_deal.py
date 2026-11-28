@@ -27,8 +27,9 @@ def _new(client, lang_a="hi", lang_b="kn"):
 
 
 def _consent_both(client, deal_id):
-    assert client.post(f"/api/deals/{deal_id}/consent", json={"party": "a", "transcript": "haan"}).json()["result"] == "yes"
-    assert client.post(f"/api/deals/{deal_id}/consent", json={"party": "b", "transcript": "ಹೌದು"}).json()["result"] == "yes"
+    for party, text in [("a", "haan"), ("b", "ಹೌದು")]:
+        r = client.post(f"/api/deals/{deal_id}/consent", json={"party": party, "transcript": text})
+        assert r.json()["result"] == "yes"
 
 
 def _say(client, deal_id, text, mode="answer", field=None, party="a"):
@@ -55,9 +56,9 @@ def test_missing_deal_is_404(client, path):
 
 
 def test_bad_create_is_rejected(client):
-    assert client.post("/api/deals", json={"name_a": " ", "lang_a": "hi", "name_b": "R", "lang_b": "kn"}).status_code == 422
-    assert client.post("/api/deals", json={"name_a": "S", "lang_a": "ta", "name_b": "R", "lang_b": "kn"}).status_code == 422
-    assert client.post("/api/deals", json={"name_a": "S" * 41, "lang_a": "hi", "name_b": "R", "lang_b": "kn"}).status_code == 422
+    for name_a, lang_a in [(" ", "hi"), ("S", "ta"), ("S" * 41, "hi")]:
+        body = {"name_a": name_a, "lang_a": lang_a, "name_b": "R", "lang_b": "kn"}
+        assert client.post("/api/deals", json=body).status_code == 422
 
 
 def test_full_flow_with_correction(client):
@@ -79,7 +80,8 @@ def test_full_flow_with_correction(client):
     # an unclear answer re-asks the same question
     assert _say(client, deal_id, "pata nahi", field="work_hours")["next_question"]["field"] == "work_hours"
     assert _say(client, deal_id, "8 ghante", field="work_hours")["next_question"]["field"] == "food_included"
-    assert _say(client, deal_id, "haan khana milega", field="food_included")["next_question"]["field"] == "late_penalty_per_day"
+    out = _say(client, deal_id, "haan khana milega", field="food_included")
+    assert out["next_question"]["field"] == "late_penalty_per_day"
     out = _say(client, deal_id, "50 rupaye extra roz", field="late_penalty_per_day")
     assert out["next_question"] is None and out["deal"]["status"] == "confirming"
 
@@ -102,7 +104,8 @@ def test_full_flow_with_correction(client):
     r = client.post(f"/api/deals/{deal_id}/confirm", json={"party": "a", "transcript": "hmm"}).json()
     assert r["result"] == "unclear" and r["deal"]["confirmations"]["a"] is None
     for party, text in [("a", "haan"), ("b", "ಹೌದು")]:
-        assert client.post(f"/api/deals/{deal_id}/confirm", json={"party": party, "transcript": text}).json()["result"] == "yes"
+        r = client.post(f"/api/deals/{deal_id}/confirm", json={"party": party, "transcript": text})
+        assert r.json()["result"] == "yes"
 
     deal = client.get(f"/api/deals/{deal_id}").json()
     assert deal["confirmations"] == {"a": True, "b": True}
@@ -203,3 +206,91 @@ def test_too_many_utterances(client, monkeypatch):
     r = client.post(f"/api/deals/{deal_id}/utterance",
                     json={"party": "a", "transcript": "8", "mode": "answer", "expected_field": "work_hours"})
     assert r.status_code == 409
+
+
+# --- the LLM path through extract/base.py (P3's get_extractor, faked) --------------------
+
+class _FakeLLM:
+    """Stands in for P3's Gemini extractor; `reply` is what the 'model' claims it heard."""
+
+    def __init__(self, reply=None, error=None):
+        self.reply, self.error, self.calls = reply or {}, error, 0
+
+    def extract(self, transcript, lang, mode, expected_field, terms):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return terms.model_copy(update=self.reply)
+
+
+@pytest.fixture()
+def fake_llm(monkeypatch):
+    import app.extract.llm as llm
+
+    def install(**kwargs):
+        fake = _FakeLLM(**kwargs)
+        monkeypatch.setattr(llm, "get_extractor", lambda: fake)
+        return fake
+    return install
+
+
+def _ready(client):
+    deal_id = _new(client)
+    _consent_both(client, deal_id)
+    return deal_id
+
+
+def test_llm_result_is_used(client, fake_llm):
+    fake = fake_llm(reply={"rate": 750, "unit": "day"})
+    out = _say(client, _ready(client), "saadhe saat sau roz", mode="initial")
+    assert fake.calls == 1 and out["deal"]["terms"]["rate"] == 750 and out["deal"]["terms"]["unit"] == "day"
+
+
+def test_llm_cannot_overwrite_a_filled_term_outside_correction(client, fake_llm):
+    deal_id = _ready(client)
+    _say(client, deal_id, "800 rupaye roz", mode="initial")
+    fake_llm(reply={"rate": 5, "work_hours": 8})
+    out = _say(client, deal_id, "8 ghante", field="work_hours")
+    assert out["deal"]["terms"]["rate"] == 800 and out["deal"]["terms"]["work_hours"] == 8
+
+
+def test_llm_only_fills_the_expected_field(client, fake_llm):
+    deal_id = _ready(client)
+    fake_llm(reply={"work_hours": 8, "food_included": True, "start_date": "today"})
+    out = _say(client, deal_id, "8 ghante", field="work_hours")
+    terms = out["deal"]["terms"]
+    assert terms["work_hours"] == 8 and terms["food_included"] is None and terms["start_date"] is None
+
+
+def test_llm_correction_overwrites_and_resets_confirmations(client, fake_llm):
+    deal_id = _ready(client)
+    _say(client, deal_id, "800 rupaye roz, har shanivaar, 8 ghante, khana milega, late ka kuch nahi, kal se", mode="initial")
+    client.post(f"/api/deals/{deal_id}/confirm", json={"party": "a", "transcript": "haan"})
+    fake_llm(reply={"rate": 900})
+    out = _say(client, deal_id, "nahi, nau sau", mode="correction", party="b")
+    assert out["deal"]["terms"]["rate"] == 900 and out["deal"]["confirmations"] == {"a": None, "b": None}
+
+
+@pytest.mark.parametrize("error", [RuntimeError("boom"), TimeoutError(), ValueError("bad json")])
+def test_llm_failure_falls_back_to_rules(client, fake_llm, error):
+    fake = fake_llm(error=error)
+    out = _say(client, _ready(client), "Kal se kaam shuru, 800 rupaye roz, har shanivaar payment", mode="initial")
+    assert fake.calls == 1
+    assert out["deal"]["terms"]["rate"] == 800 and out["deal"]["terms"]["start_date"] == "tomorrow"
+
+
+def test_get_extractor_crash_falls_back_to_rules(client, monkeypatch):
+    import app.extract.llm as llm
+
+    def broken():
+        raise RuntimeError("bad key")
+    monkeypatch.setattr(llm, "get_extractor", broken)
+    out = _say(client, _ready(client), "aath sau roz milega", mode="initial")
+    assert out["deal"]["terms"]["rate"] == 800
+
+
+def test_no_key_means_rules(monkeypatch):
+    from app.extract.base import get_extractor
+    from app.extract.rules import RuleExtractor
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert isinstance(get_extractor(), RuleExtractor)

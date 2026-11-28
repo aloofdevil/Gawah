@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app import gaps, templates
-from app.models import TERM_FIELDS, Deal, Terms
+from app.models import TERM_FIELDS, Deal
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contract"
 
