@@ -18,7 +18,7 @@
 // speak for the rest.
 
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -78,10 +78,36 @@ function serveDist() {
 
 // ---- the devtools protocol, over the built-in WebSocket ----------------------
 
+/**
+ * The port Chrome actually chose. Never hard-code one: if another Chrome is
+ * already listening on it — a leftover from an earlier run, or the person's own
+ * browser — we would attach to that instead and report its voices and its
+ * speech models as this machine's. That happened, and it put a voice in a
+ * report that a freshly launched Chrome does not have. So Chrome is launched
+ * with `--remote-debugging-port=0` and tells us the port by writing it into
+ * DevToolsActivePort inside the profile directory we just made, which no other
+ * browser can be using.
+ */
+let debugPort = null;
+
+async function discoverPort(profileDir) {
+  const file = join(profileDir, "DevToolsActivePort");
+  for (let i = 0; i < 160; i += 1) {
+    try {
+      const first = readFileSync(file, "utf8").split("\n")[0].trim();
+      if (first && Number(first) > 0) return Number(first);
+    } catch {
+      /* not written yet */
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error("Chrome never reported a debugging port");
+}
+
 async function devtools(path) {
   for (let i = 0; i < 80; i += 1) {
     try {
-      const response = await fetch(`http://127.0.0.1:9222${path}`);
+      const response = await fetch(`http://127.0.0.1:${debugPort}${path}`);
       if (response.ok) return await response.json();
     } catch {
       /* chrome not listening yet */
@@ -106,6 +132,9 @@ async function attach(url) {
     socket.onopen = open;
     socket.onerror = () => bad(new Error("could not attach to the page"));
   });
+  // Past the handshake, a socket error means Chrome is going away, which is
+  // what we asked for during teardown. Do not let it become an exit code.
+  socket.onerror = () => {};
 
   let nextId = 0;
   const waiting = new Map();
@@ -274,7 +303,7 @@ const wav = await makeWav(profile);
 const chrome = spawn(
   chromePath,
   [
-    "--remote-debugging-port=9222",
+    "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     "--no-first-run",
     "--no-default-browser-check",
@@ -292,6 +321,7 @@ const chrome = spawn(
 
 let page;
 try {
+  debugPort = await discoverPort(profile);
   const version = await devtools("/json/version");
   console.log(`\n${version.Browser}`);
   console.log(wav ? "microphone: a synthesized WAV" : "microphone: silent fake device");
@@ -457,8 +487,21 @@ try {
     );
   }
 } finally {
-  page?.close();
-  chrome.kill();
+  // Order matters, and so does swallowing errors here. Killing Chrome while a
+  // CDP write is still in flight surfaces as an undici error and, on Windows, a
+  // libuv assertion — which exits non-zero and reads exactly like a failed
+  // check. Detach first, let the socket finish closing, and only then kill.
+  try {
+    page?.close();
+  } catch {
+    /* already gone */
+  }
+  await new Promise((done) => setTimeout(done, 250));
+  try {
+    chrome.kill();
+  } catch {
+    /* already gone */
+  }
   server.close();
   await rm(profile, { recursive: true, force: true }).catch(() => {});
 }

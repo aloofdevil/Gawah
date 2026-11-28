@@ -130,19 +130,62 @@ please read it out to Raju", but it is worth deciding deliberately whether to
 demo it, rather than finding out in front of the judges. Installing a Kannada
 voice on the demo machine is the other option.
 
-### Chrome fills the voice list in two stages, and we were reading it too early
+Kannada is the one thing every measurement agreed on: no probe, on any profile,
+on any run, found a Kannada voice. The Hindi line in that output is less solid
+than it looks — see the next section.
 
-The device's own voices arrive first; Chrome's remote ones follow about a second
-later — and `hi-IN` is remote. A page that asks straight away sees five Microsoft
-English voices and concludes **there is no Hindi voice**. I caught this because
-a bare probe reported no Hindi voice and the full harness, which waits, reported
-`Google हिन्दी`.
+### Two identical-looking Chromes disagree about which voices exist
 
-The damaging direction is obvious: the readback would tell a Hindi speaker to
-have the deal read out loud when the device could have read it to them. Fixed in
-`useTTS` — it now waits up to 2.5s for a voice to appear before concluding there
-is none, caches that conclusion per language so the wait is paid once, and does
-not report any language as missing until the list has settled.
+This one I have to leave open, with the measurements, because it decides whether
+Hindi reads back as speech.
+
+`chrome:check` consistently reports `hi-IN Google हिन्दी` plus three Google
+English voices — 24 voices in all. A minimal probe, launched with the same Chrome
+binary, the same flags, the same freshly-made temp profile, loading the same
+built page, consistently reports **five Microsoft English voices and nothing
+else** — no Hindi, no Google voices at all, still none after sixty seconds of
+polling. Three runs each way, no overlap.
+
+What I checked and ruled out: the launch flags (copied across one at a time,
+including the fake-media ones), the page (the probe serves the same `dist/`),
+elapsed time (sixty seconds versus the harness's eight), and whether either was
+attaching to some other browser (see below). I could not find the cause.
+
+Two things follow, and they are the parts that matter:
+
+- **Do not take either number as this machine's answer.** `/check`, opened in the
+  Chrome you will actually demo from, is the only reading worth trusting. That is
+  what the page is for.
+- **The app is correct either way**, which is why this is a note and not a bug.
+  `useTTS` waits up to 2.5s for a voice to appear before concluding there is
+  none, does not report any language as missing until the list has settled, and
+  re-reads the live voice list on every single utterance — so a voice that turns
+  up late is used the next time we speak, never written off for the session. The
+  `a voice that arrives after we gave up on it` smoke pass holds that last part
+  down: it fails if anyone reorders those checks.
+
+**A correction to what I said earlier.** I reported that the per-language "no
+voice" cache was a bug that would strand a Hindi speaker on big text for a whole
+session. It is not. `findVoice` reads the live list *before* it consults the
+cache, so the cache only ever skips the waiting, never a voice that has since
+appeared. I wrote the fix, could not make a test fail without it, and took the
+fix back out. The test stayed, as a guard on the ordering.
+
+### My harness could attach to a browser it had not launched — fixed
+
+Worth flagging because it is the kind of bug that quietly produces confident
+numbers. `chrome-check.mjs` launched Chrome with `--remote-debugging-port=9222`
+and then connected to whatever answered on 9222. If anything else was already
+there — a leftover from an earlier run, or your own browser started with
+debugging on — the harness would drive *that* browser and report its voices and
+its speech models as this machine's.
+
+Fixed: Chrome is launched with `--remote-debugging-port=0` and writes the port it
+chose into `DevToolsActivePort` inside the profile directory the harness just
+made, which no other browser can be using. Teardown was also exiting non-zero
+on a race between killing Chrome and a CDP write still in flight — a harness
+crash that read exactly like a failed check. Both fixed; three consecutive clean
+runs.
 
 ### A recognition session can end having heard speech and return nothing at all
 
@@ -175,5 +218,19 @@ the result into the group chat.
 To try it on an actual phone without waiting for a deployment:
 `npm run build && npm run phone` serves the build over HTTPS to anything on the
 same Wi-Fi. Phone-sized layout, touch targets, typing a whole deal and scanning
-the QR with a second phone all work. The microphone may not, since the
-certificate is self-signed — that part still wants a trusted one.
+the QR with a second phone all work over that.
+
+The microphone over Wi-Fi may not, because the certificate is self-signed. There
+is a way round it that needs no certificate and no deployment: plug the phone in
+over USB, turn on USB debugging, open `chrome://inspect` on the laptop, and add a
+port-forwarding rule for the plain-HTTP port the script prints. The phone then
+opens the app on `http://localhost:<port>`, and localhost is a secure context
+every browser trusts, so the microphone works. `npm run phone` prints the four
+steps and serves that port on loopback only, so the unencrypted one never
+reaches the Wi-Fi.
+
+What is left that I cannot close: **whether Chrome transcribes spoken Hindi and
+Kannada accurately.** It needs a person speaking. Chrome's recogniser returned no
+transcript at all for synthesized audio in a fresh profile, and Chrome's own
+Hindi voice cannot be captured back into its own microphone, so there is no way
+to automate it from here. Two minutes at `/check` settles it.

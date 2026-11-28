@@ -26,7 +26,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { createServer } from "node:https";
-import { request as httpRequest } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,25 +135,36 @@ if (!address) {
 
 const { key, cert } = await ensureCert(address);
 
-const server = createServer(
-  { key: readFileSync(key), cert: readFileSync(cert) },
-  async (request, response) => {
-    if (API && request.url?.startsWith("/api")) return proxyApi(request, response);
+const handle = async (request, response) => {
+  if (API && request.url?.startsWith("/api")) return proxyApi(request, response);
 
-    const path = decodeURIComponent(new URL(request.url ?? "/", "https://x").pathname);
-    let file = join(dist, path === "/" ? "index.html" : path.replace(/^\/+/, ""));
-    try {
-      if (!(await stat(file)).isFile()) throw new Error("not a file");
-    } catch {
-      file = join(dist, "index.html"); // /check and /verify are client routes
-    }
-    response.writeHead(200, {
-      "content-type": MIME[extname(file)] ?? "application/octet-stream",
-      "cache-control": "no-store",
-    });
-    createReadStream(file).pipe(response);
-  },
-);
+  const path = decodeURIComponent(new URL(request.url ?? "/", "https://x").pathname);
+  let file = join(dist, path === "/" ? "index.html" : path.replace(/^\/+/, ""));
+  try {
+    if (!(await stat(file)).isFile()) throw new Error("not a file");
+  } catch {
+    file = join(dist, "index.html"); // /check and /verify are client routes
+  }
+  response.writeHead(200, {
+    "content-type": MIME[extname(file)] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
+  createReadStream(file).pipe(response);
+};
+
+const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, handle);
+
+// The same app over plain HTTP, on loopback only. This exists for Chrome's USB
+// port forwarding: chrome://inspect on the laptop maps a port on the phone to a
+// port here, so the phone opens `http://localhost:<port>` — and localhost is a
+// secure context that every browser trusts, with no certificate in the picture
+// at all. That is the one way to get the microphone on a phone without either a
+// real certificate or a tunnel. Loopback only, because this one is not
+// encrypted and has no business on the Wi-Fi.
+const forwarded = createHttpServer(handle);
+
+const FORWARD_PORT = PORT + 1;
+forwarded.listen(FORWARD_PORT, "127.0.0.1");
 
 server.listen(PORT, "0.0.0.0", () => {
   const url = `https://${address}:${PORT}`;
@@ -162,5 +173,12 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`API: ${API ? `proxied to ${API}` : "the built-in mocks (no backend needed)"}`);
   console.log(`\n    ${url}/check    the device check, on the phone`);
   console.log(`    ${url}/verify   scan a sealed deal's QR from another phone\n`);
-  console.log("Ctrl-C to stop.");
+  console.log("If the phone refuses the microphone, that is the certificate, not");
+  console.log("the app. Then use USB instead of Wi-Fi, which needs no certificate:");
+  console.log("  1. phone: Settings → Developer options → USB debugging, then plug it in");
+  console.log("  2. laptop Chrome: chrome://inspect → Port forwarding…");
+  console.log(`  3. add port ${FORWARD_PORT} → localhost:${FORWARD_PORT}, tick "Enable port forwarding"`);
+  console.log(`  4. phone: open http://localhost:${FORWARD_PORT}`);
+  console.log("localhost is a secure context every browser trusts, so the mic just works.");
+  console.log("\nCtrl-C to stop.");
 });

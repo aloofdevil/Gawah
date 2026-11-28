@@ -65,7 +65,7 @@ function installDom() {
  * start, Hindi arrives late, and Kannada never comes — which is the exact shape
  * of the laptop this was written on.
  */
-function installSpeech(window, { stagedVoices = false } = {}) {
+function installSpeech(window, { stagedVoices = false, englishOnly = false } = {}) {
   let active = null;
 
   function results(text) {
@@ -120,7 +120,8 @@ function installSpeech(window, { stagedVoices = false } = {}) {
     { lang: "en-IN", name: "English test voice" },
   ];
   const english = everyVoice.filter((voice) => voice.lang.startsWith("en"));
-  let voices = stagedVoices ? english : everyVoice;
+  let voices = stagedVoices || englishOnly ? english : everyVoice;
+  const spoken = [];
   const voiceListeners = new Set();
 
   if (stagedVoices) {
@@ -132,7 +133,10 @@ function installSpeech(window, { stagedVoices = false } = {}) {
 
   const synth = {
     getVoices: () => voices,
-    speak: (utterance) => window.setTimeout(() => utterance.onend?.(), 0),
+    speak: (utterance) => {
+      spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null });
+      window.setTimeout(() => utterance.onend?.(), 0);
+    },
     cancel: () => {},
     addEventListener: (name, fn) => {
       if (name === "voiceschanged") voiceListeners.add(fn);
@@ -153,6 +157,18 @@ function installSpeech(window, { stagedVoices = false } = {}) {
   globalThis.SpeechSynthesisUtterance = FakeUtterance;
 
   return {
+    /** Everything handed to speechSynthesis.speak, in order. */
+    get spoken() {
+      return spoken;
+    },
+    /**
+     * Add a voice and fire `voiceschanged`, the way Chrome does when its remote
+     * voices finally arrive — sometimes long after the page gave up on them.
+     */
+    addVoice(lang, name) {
+      voices = [...voices, { lang, name }];
+      for (const listener of voiceListeners) listener();
+    },
     /**
      * End the listening session having heard nothing and raised no error — what
      * real Chrome does when it has no model for the language. The person must
@@ -201,6 +217,7 @@ async function loadApp({ useMock, apiBase }) {
         export { default as App } from "./src/App";
         export { default as Verify } from "./src/screens/Verify";
         export { default as Check } from "./src/screens/Check";
+        export { useTTS } from "./src/hooks/useTTS";
         export * as React from "react";
         export * as ReactDOM from "react-dom/client";
       `,
@@ -691,6 +708,98 @@ async function scanTheQr(apiBase) {
   return failed;
 }
 
+// ---- a voice that arrives after we gave up on it ------------------------------
+
+/**
+ * Chrome fills its voice list in two stages, and on a cold profile the second
+ * stage can be slow enough that we have already concluded a language has no
+ * voice. The conclusion is cached per language so the wait is paid once — which
+ * is right, until the voice turns up. If the cache is never cleared, a Hindi
+ * speaker reads big text for the rest of the session while a working Hindi
+ * voice sits in the list.
+ *
+ * This drives the hook directly, because the bug lives between "the list
+ * changed" and "we speak", and no screen shows that gap.
+ */
+async function aVoiceThatArrivesLate() {
+  console.log("\n— a voice that arrives after we gave up on it");
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.Event = window.Event;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, "navigator", {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
+  });
+  const speech = installSpeech(window, { englishOnly: true });
+
+  const { useTTS, React, ReactDOM, cleanup } = await loadApp({
+    useMock: true,
+    apiBase: "/api",
+  });
+
+  let failed = 0;
+  function expect(what, condition) {
+    if (condition) return;
+    failed += 1;
+    console.log(`  FAIL ${what}`);
+  }
+
+  let tts = null;
+  function Probe() {
+    tts = useTTS("browser");
+    return null;
+  }
+
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Probe));
+  });
+
+  const settle = async (ms) => {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  };
+
+  // Past the settle window, so the hook has drawn its conclusion.
+  await settle(2800);
+  expect("with English only, Hindi is reported missing", tts.missingVoices.includes("hi"));
+
+  let first = null;
+  await React.act(async () => {
+    first = await tts.speak("कल से काम शुरू", "hi");
+  });
+  expect("speaking Hindi fails, so the screen can show big text", first === false);
+  expect("and nothing was handed to the synthesiser", speech.spoken.length === 0);
+
+  // Chrome's remote voices arrive.
+  await React.act(async () => {
+    speech.addVoice("hi-IN", "Late Hindi voice");
+  });
+  await settle(100);
+  expect("once it arrives, Hindi is no longer reported missing", !tts.missingVoices.includes("hi"));
+
+  let second = null;
+  await React.act(async () => {
+    second = await tts.speak("कल से काम शुरू", "hi");
+  });
+  expect("a late voice is used, not written off for the session", second === true);
+  expect("and it really is the Hindi voice", speech.spoken.at(-1)?.voice === "hi-IN");
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
 // ---- the device check page ----------------------------------------------------
 
 /**
@@ -859,13 +968,14 @@ failures += await loseTheRace(liveBase);
 failures += await scanTheQr(liveBase);
 
 failures += await theDeviceCheck(liveBase);
+failures += await aVoiceThatArrivesLate();
 
 if (server) await new Promise((closed) => server.close(closed));
 if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: all seven passes completed"
+    ? "\nsmoke: all eight passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

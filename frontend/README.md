@@ -42,9 +42,9 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | `npm run lint` | ESLint is clean |
 | `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
 | `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
-| `npm run smoke` | The app completes a whole deal, seven ways |
+| `npm run smoke` | The app completes a whole deal, eight ways |
 | `npm run chrome:check` | The same app in **real Chrome**, and what this device's voices actually are |
-| `npm run phone` | Serves the build to a phone on the same Wi-Fi, over HTTPS |
+| `npm run phone` | Serves the build to a phone over LAN HTTPS, or over USB with no certificate |
 
 `npm run smoke` mounts the real app in jsdom and walks a full deal — setup, both
 consents, the spoken sentence, every gap question, readback to each party, a
@@ -62,6 +62,9 @@ times over:
 6. **scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
 7. **the device check page** — `/check` must report what actually came back, not
    what we hoped would
+8. **a voice that arrives after we gave up on it** — Chrome's remote voices can
+   land after we have already concluded a language has none; the next thing we
+   speak must still use them
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a
@@ -83,8 +86,14 @@ a fake microphone, which proves the audio path: the mic opens and Chrome hears
 speech in it.
 
 It stops short of judging whether Hindi is transcribed *correctly*. That needs
-Hindi audio, and a machine with no Hindi voice cannot produce any. See
-`docs/P1_FINDINGS.md` for what it found on the machine this was written on.
+Hindi audio, and Chrome's own Hindi voice cannot be captured back into Chrome's
+own microphone. That measurement is a person at `/check`, and nothing else.
+
+It launches Chrome with `--remote-debugging-port=0` and reads the port Chrome
+chose out of `DevToolsActivePort` in the profile directory it just made. Never
+give it a fixed port: whatever is already listening there answers, and the
+harness would then report another browser's voices as this machine's. It did,
+once. See `docs/P1_FINDINGS.md`.
 
 ## On a phone, without waiting for a deployment
 
@@ -104,9 +113,15 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run phone
 
 `/api` is proxied through the same HTTPS origin, so nothing is blocked as mixed
 content. Layout at real phone size, touch targets, typing a whole deal and
-scanning the QR with a second phone all work this way. The microphone may not,
-if the browser refuses it on an untrusted certificate — that part still wants a
-trusted one, which is P3's deployment.
+scanning the QR with a second phone all work this way.
+
+The microphone may not, if the browser refuses it on an untrusted certificate.
+There is a way round that needs no certificate at all, and no deployment: the
+script also serves the app over plain HTTP on the next port up, on loopback only.
+Plug the phone in over USB, turn on USB debugging, open `chrome://inspect` on
+this machine, add a port-forwarding rule for that port, and open
+`http://localhost:<port>` on the phone. localhost is a secure context every
+browser trusts. `npm run phone` prints the four steps.
 
 ## `/check` — before the demo
 

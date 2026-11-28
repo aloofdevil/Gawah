@@ -67,6 +67,13 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
       if (!synth) return null;
       const deadline = Date.now() + SETTLE_MS;
       for (;;) {
+        // The live list is read first, before the cache is consulted at all.
+        // That ordering is what makes the cache safe: it only ever skips the
+        // waiting, never a voice that has since turned up. Check the cache
+        // first and a language written off at second one stays written off for
+        // the rest of the session, even once Chrome's remote voices arrive —
+        // the `a voice that arrives after we gave up on it` smoke pass fails if
+        // anyone reorders this.
         const voice = pickVoice(synth.getVoices(), lang);
         if (voice) {
           noVoiceFor.current.delete(lang);
