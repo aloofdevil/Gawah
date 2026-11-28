@@ -497,6 +497,16 @@ def test_voice_is_rate_limited(client):
                        headers={"X-Forwarded-For": "198.51.100.7"}).status_code == 400
 
 
+def test_utterance_is_rate_limited(client):
+    deal_id = client.post("/api/deals", json={"name_a": "S", "lang_a": "hi",
+                                              "name_b": "R", "lang_b": "kn"}).json()["id"]
+    body = {"party": "a", "transcript": "800", "mode": "initial", "expected_field": None}
+    for _ in range(30):  # refused for missing consent, but still counted
+        assert client.post(f"/api/deals/{deal_id}/utterance", json=body).status_code == 409
+    r = client.post(f"/api/deals/{deal_id}/utterance", json=body)
+    assert r.status_code == 429 and isinstance(r.json()["detail"], str)
+
+
 # =========================================================================== Gemini extractor
 
 def test_get_extractor_is_rules_without_key(monkeypatch):
