@@ -6,3 +6,6 @@ frontend/dist/
 *.db-wal
 *.db-shm
 backend/data/
+
+# self-signed certs for `npm run phone` — never committed, never shared
+frontend/.cert/

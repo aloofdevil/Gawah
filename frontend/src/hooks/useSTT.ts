@@ -43,6 +43,9 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
   // stop() can end the same session, and a screen that unmounts stops it too —
   // without this, the last answer gets submitted twice.
   const deliveredRef = useRef(false);
+  // Whether this session already told the person something went wrong, so a
+  // silent end does not overwrite a more specific message.
+  const saidSomethingRef = useRef(false);
   // Keep the latest callback without restarting recognition on every render.
   const onFinalRef = useRef(onFinal);
   onFinalRef.current = onFinal;
@@ -64,6 +67,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
   const reset = useCallback(() => {
     finalRef.current = "";
     deliveredRef.current = false;
+    saidSomethingRef.current = false;
     setTranscript("");
     setInterim("");
     setError(null);
@@ -81,6 +85,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
 
       finalRef.current = "";
       deliveredRef.current = false;
+      saidSomethingRef.current = false;
       setTranscript("");
       setInterim("");
       setError(null);
@@ -122,6 +127,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
       recognition.onerror = (event) => {
         clearSilenceTimer();
         setListening(false);
+        if (event.error !== "aborted") saidSomethingRef.current = true;
         if (event.error === "no-speech") {
           setError("I did not hear anything. Try again, or type below.");
         } else if (event.error === "not-allowed" || event.error === "service-not-allowed") {
@@ -136,9 +142,19 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
         setListening(false);
         setInterim("");
         const heard = finalRef.current.trim();
-        if (!heard || deliveredRef.current) return;
-        deliveredRef.current = true;
-        onFinalRef.current(heard);
+        if (heard && !deliveredRef.current) {
+          deliveredRef.current = true;
+          onFinalRef.current(heard);
+          return;
+        }
+        // A session can end having heard speech and still return nothing, with
+        // no error of any kind — seen in real Chrome with no on-device model for
+        // the language. Without this the mic just goes quiet and the person is
+        // left guessing whether it is still their turn.
+        if (!heard && !deliveredRef.current && !saidSomethingRef.current) {
+          saidSomethingRef.current = true;
+          setError("I did not catch that. Try again, or type below.");
+        }
       };
 
       recognitionRef.current = recognition;

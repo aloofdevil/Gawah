@@ -14,7 +14,9 @@
     "check:mocks": "node scripts/check-mocks.mjs",
     "smoke": "node scripts/smoke.mjs",
     "stub": "node scripts/stub-server.mjs",
-    "check:parity": "node scripts/check-parity.mjs"
+    "check:parity": "node scripts/check-parity.mjs",
+    "chrome:check": "node scripts/chrome-check.mjs",
+    "phone": "node scripts/phone.mjs"
   },
   "dependencies": {
     "qrcode.react": "^4.2.0",

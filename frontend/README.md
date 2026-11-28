@@ -43,6 +43,8 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
 | `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
 | `npm run smoke` | The app completes a whole deal, seven ways |
+| `npm run chrome:check` | The same app in **real Chrome**, and what this device's voices actually are |
+| `npm run phone` | Serves the build to a phone on the same Wi-Fi, over HTTPS |
 
 `npm run smoke` mounts the real app in jsdom and walks a full deal — setup, both
 consents, the spoken sentence, every gap question, readback to each party, a
@@ -64,6 +66,47 @@ times over:
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a
 microphone** — which is what `/check` is for.
+
+## In real Chrome, not jsdom
+
+```bash
+npm run build && npm run chrome:check
+```
+
+Everything above runs in jsdom with a fake recogniser and a made-up voice list.
+jsdom is not Chrome, and a made-up voice list cannot tell you whether this
+laptop has a Kannada voice — which decides what the demo looks like. This drives
+real Chrome over the DevTools protocol (using Node's built-in WebSocket, so no
+dependency), walks a whole deal by typing, and reports the device's actual
+voices. On Windows it also synthesizes an English WAV and feeds it to Chrome as
+a fake microphone, which proves the audio path: the mic opens and Chrome hears
+speech in it.
+
+It stops short of judging whether Hindi is transcribed *correctly*. That needs
+Hindi audio, and a machine with no Hindi voice cannot produce any. See
+`docs/P1_FINDINGS.md` for what it found on the machine this was written on.
+
+## On a phone, without waiting for a deployment
+
+```bash
+npm run build && npm run phone
+```
+
+Prints an `https://<this-machine>:5174` URL to open on a phone on the same
+Wi-Fi. HTTPS because a microphone needs a secure context and `http://192.168.…`
+is not one; the certificate is self-signed, so accept the warning once. Against
+the real backend:
+
+```bash
+VITE_USE_MOCK=false npm run build
+GAWAH_API_BASE=http://127.0.0.1:8000/api npm run phone
+```
+
+`/api` is proxied through the same HTTPS origin, so nothing is blocked as mixed
+content. Layout at real phone size, touch targets, typing a whole deal and
+scanning the QR with a second phone all work this way. The microphone may not,
+if the browser refuses it on an untrusted certificate — that part still wants a
+trusted one, which is P3's deployment.
 
 ## `/check` — before the demo
 

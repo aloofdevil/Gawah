@@ -111,6 +111,58 @@ practice, even though it is only prose.
 
 ---
 
+## 4. What real Chrome says about this laptop
+
+Run `npm run build && npm run chrome:check` to reproduce. It drives real Chrome
+over the DevTools protocol, so these are measurements, not guesses.
+
+### There is no Kannada voice on this machine
+
+```
+Hindi    hi-IN Google हिन्दी
+Kannada  NO VOICE — the app will show big text instead
+English  en-IN Microsoft Ravi, en-IN Microsoft Heera, + 6 more
+```
+
+So **Kannada readback is the big-text path on this laptop, not speech.** That is
+a working path and the app says "No voice for this language on this device —
+please read it out to Raju", but it is worth deciding deliberately whether to
+demo it, rather than finding out in front of the judges. Installing a Kannada
+voice on the demo machine is the other option.
+
+### Chrome fills the voice list in two stages, and we were reading it too early
+
+The device's own voices arrive first; Chrome's remote ones follow about a second
+later — and `hi-IN` is remote. A page that asks straight away sees five Microsoft
+English voices and concludes **there is no Hindi voice**. I caught this because
+a bare probe reported no Hindi voice and the full harness, which waits, reported
+`Google हिन्दी`.
+
+The damaging direction is obvious: the readback would tell a Hindi speaker to
+have the deal read out loud when the device could have read it to them. Fixed in
+`useTTS` — it now waits up to 2.5s for a voice to appear before concluding there
+is none, caches that conclusion per language so the wait is paid once, and does
+not report any language as missing until the list has settled.
+
+### A recognition session can end having heard speech and return nothing at all
+
+Feeding Chrome a spoken WAV as a fake microphone, every audio event fired —
+`audiostart`, `soundstart`, `speechstart`, then `speechend`, `soundend`,
+`audioend` — and **no transcript and no error** came back. A fresh Chrome profile
+has no on-device model for the language, and nothing says so.
+
+Our code treated that as nothing happening: the mic went quiet and the person
+was left guessing whether it was still their turn. `useSTT` now says *"I did not
+catch that. Try again, or type below."* when a session ends with no transcript
+and no error, and `npm run smoke` asserts it.
+
+A caveat I want on the record: this was a clean temporary profile with a
+synthetic microphone. It is **not** evidence that Chrome's recogniser fails on
+this machine for a real person with a real mic and their own profile. That is
+still the thing only a human can check — `/check` does it in two minutes.
+
+---
+
 ## For a human, before the demo
 
 Open **`/check`** in the Chrome you plan to demo with. It reports whether the
@@ -119,3 +171,9 @@ the part that matters — what the recogniser actually heard and which terms the
 extractor pulled out of it. It posts through the real API, so it tests the whole
 chain rather than just the microphone. There is a **Copy report** button; paste
 the result into the group chat.
+
+To try it on an actual phone without waiting for a deployment:
+`npm run build && npm run phone` serves the build over HTTPS to anything on the
+same Wi-Fi. Phone-sized layout, touch targets, typing a whole deal and scanning
+the QR with a second phone all work. The microphone may not, since the
+certificate is self-signed — that part still wants a trusted one.

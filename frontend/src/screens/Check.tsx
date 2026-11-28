@@ -173,11 +173,13 @@ export default function Check() {
         <h2 className="text-lg font-semibold text-stone-800">Voices on this device</h2>
         <p className="mt-1 text-sm text-stone-500">
           A language with no voice falls back to showing the words very large. That is a working
-          path, not a failure — but it is worth knowing which one you are demoing.
+          path, not a failure — but it is worth knowing which one you are demoing. Chrome adds its
+          remote voices a moment after the device&rsquo;s own, so this waits before saying no.
         </p>
         <div className="mt-2 text-base">
           {LANGS.map((lang) => {
             const missing = tts.missingVoices.includes(lang);
+            const known = tts.voicesSettled;
             return (
               <div
                 key={lang}
@@ -185,7 +187,9 @@ export default function Check() {
               >
                 <span className="text-stone-700">{LANG_LABEL[lang]}</span>
                 <span className="flex items-center gap-3">
-                  {missing ? (
+                  {!known ? (
+                    <span className="text-stone-400">checking…</span>
+                  ) : missing ? (
                     <span className="text-amber-700">no voice — big text</span>
                   ) : (
                     <span className="text-teal-700">voice found</span>
@@ -193,7 +197,7 @@ export default function Check() {
                   <button
                     type="button"
                     onClick={() => void tts.speak(SCRIPT[lang].say, lang)}
-                    disabled={missing || tts.speaking}
+                    disabled={!known || missing || tts.speaking}
                     className="rounded-lg border border-stone-300 px-3 py-1 text-sm text-stone-700
                                disabled:opacity-40"
                   >

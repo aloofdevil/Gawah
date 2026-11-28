@@ -14,6 +14,8 @@ export interface UseTTS {
   speaking: boolean;
   /** Languages with no browser voice installed — show big text for these. */
   missingVoices: Lang[];
+  /** False while the voice list is still filling, when nothing is known yet. */
+  voicesSettled: boolean;
 }
 
 function pickVoice(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisVoice | null {
@@ -26,19 +28,59 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisV
   );
 }
 
+// Chrome fills the voice list in two stages: the operating system's own voices
+// first, then its remote ones — and hi-IN is remote. Measured in Chrome 158, a
+// page that asks straight away sees five Microsoft English voices and concludes
+// there is no Hindi voice; a second later "Google हिन्दी" appears. Concluding too
+// early is the damaging direction: the readback tells a Hindi speaker to have
+// the deal read out loud when the device could have read it to them.
+const SETTLE_MS = 2500;
+
 export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [settled, setSettled] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Languages we have already waited out and found nothing for, so the wait is
+  // paid once per language rather than before every line.
+  const noVoiceFor = useRef(new Set<Lang>());
 
   useEffect(() => {
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    if (typeof window === "undefined" || !window.speechSynthesis) {
+      setSettled(true);
+      return;
+    }
     const load = () => setVoices(window.speechSynthesis.getVoices());
     load();
-    // Chrome fills the list asynchronously.
     window.speechSynthesis.addEventListener("voiceschanged", load);
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
+    const timer = window.setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => {
+      window.speechSynthesis.removeEventListener("voiceschanged", load);
+      window.clearTimeout(timer);
+    };
   }, []);
+
+  /** The voice for this language, waiting out Chrome's second stage if needed. */
+  const findVoice = useCallback(
+    async (lang: Lang): Promise<SpeechSynthesisVoice | null> => {
+      const synth = window.speechSynthesis;
+      if (!synth) return null;
+      const deadline = Date.now() + SETTLE_MS;
+      for (;;) {
+        const voice = pickVoice(synth.getVoices(), lang);
+        if (voice) {
+          noVoiceFor.current.delete(lang);
+          return voice;
+        }
+        if (noVoiceFor.current.has(lang) || Date.now() > deadline) {
+          noVoiceFor.current.add(lang);
+          return null;
+        }
+        await new Promise((done) => window.setTimeout(done, 150));
+      }
+    },
+    [],
+  );
 
   const cancel = useCallback(() => {
     window.speechSynthesis?.cancel();
@@ -75,7 +117,7 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
       }
 
       const synth = window.speechSynthesis;
-      const voice = synth ? pickVoice(voices, lang) : null;
+      const voice = synth ? await findVoice(lang) : null;
       if (!synth || !voice) {
         // No voice for this language. The screen shows big text instead.
         setSpeaking(false);
@@ -95,14 +137,17 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
       setSpeaking(false);
       return true;
     },
-    [cancel, provider, voices],
+    [cancel, findVoice, provider],
   );
 
   useEffect(() => cancel, [cancel]);
 
+  // Only reported once the list has settled: "no voice yet" and "no voice on
+  // this device" look identical for the first second, and only one of them is
+  // worth telling anyone about.
   const missingVoices = (["hi", "kn", "en"] as Lang[]).filter(
-    (lang) => provider === "browser" && voices.length > 0 && !pickVoice(voices, lang),
+    (lang) => provider === "browser" && settled && !pickVoice(voices, lang),
   );
 
-  return { speak, cancel, speaking, missingVoices };
+  return { speak, cancel, speaking, missingVoices, voicesSettled: settled };
 }

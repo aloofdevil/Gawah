@@ -57,8 +57,15 @@ function installDom() {
   return window;
 }
 
-/** A recogniser and a voice, so the speaking path can be driven from here. */
-function installSpeech(window) {
+/**
+ * A recogniser and a voice, so the speaking path can be driven from here.
+ *
+ * `stagedVoices` reproduces what Chrome really does: the device's own voices
+ * arrive first, its remote ones a moment later. Here English is there from the
+ * start, Hindi arrives late, and Kannada never comes — which is the exact shape
+ * of the laptop this was written on.
+ */
+function installSpeech(window, { stagedVoices = false } = {}) {
   let active = null;
 
   function results(text) {
@@ -107,18 +114,30 @@ function installSpeech(window) {
   window.SpeechRecognition = FakeSpeechRecognition;
   globalThis.SpeechRecognition = FakeSpeechRecognition;
 
-  const voices = [
+  const everyVoice = [
     { lang: "hi-IN", name: "Hindi test voice" },
     { lang: "kn-IN", name: "Kannada test voice" },
     { lang: "en-IN", name: "English test voice" },
   ];
+  const english = everyVoice.filter((voice) => voice.lang.startsWith("en"));
+  let voices = stagedVoices ? english : everyVoice;
+  const voiceListeners = new Set();
+
+  if (stagedVoices) {
+    window.setTimeout(() => {
+      voices = [...english, ...everyVoice.filter((voice) => voice.lang === "hi-IN")];
+      for (const listener of voiceListeners) listener();
+    }, 500);
+  }
 
   const synth = {
     getVoices: () => voices,
     speak: (utterance) => window.setTimeout(() => utterance.onend?.(), 0),
     cancel: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (name, fn) => {
+      if (name === "voiceschanged") voiceListeners.add(fn);
+    },
+    removeEventListener: (name, fn) => voiceListeners.delete(fn),
   };
   window.speechSynthesis = synth;
   globalThis.speechSynthesis = synth;
@@ -134,6 +153,17 @@ function installSpeech(window) {
   globalThis.SpeechSynthesisUtterance = FakeUtterance;
 
   return {
+    /**
+     * End the listening session having heard nothing and raised no error — what
+     * real Chrome does when it has no model for the language. The person must
+     * be told; they cannot see that the recogniser gave up.
+     */
+    endWithNothing() {
+      if (!active) return false;
+      const recognition = active;
+      window.setTimeout(() => finish(recognition), 0);
+      return true;
+    },
     /** Deliver a spoken phrase to whichever step is currently listening. */
     deliver(text) {
       if (!active) return false;
@@ -687,7 +717,7 @@ async function theDeviceCheck(apiBase) {
     configurable: true,
     writable: true,
   });
-  const speech = installSpeech(window);
+  const speech = installSpeech(window, { stagedVoices: true });
 
   const { Check, React, ReactDOM, cleanup } = await loadApp({ useMock: false, apiBase });
   const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
@@ -712,6 +742,21 @@ async function theDeviceCheck(apiBase) {
   await settle(200);
 
   expect("it reports that this browser can listen", text().includes("Can listen"));
+  // Nothing is known about the voices for the first moment, and "not yet" must
+  // not be shown as "not available".
+  expect("it says nothing about voices until it knows", text().includes("checking"));
+
+  // Hindi arrives late, Kannada never does. Waiting out Chrome's second stage
+  // is the whole point: concluding early tells a Hindi speaker to have the deal
+  // read out loud when the device could have read it to them.
+  await settle(3200);
+  // Scoped to the report line, which names languages, not to the page text:
+  // "voice found" appears for English either way, so a loose check proves
+  // nothing. Hindi must be absent from this list and Kannada present.
+  expect(
+    "a late-arriving voice is picked up, a missing one still reported",
+    text().includes("voices missing: kn"),
+  );
   expect("it names all three languages", text().includes("ಕನ್ನಡ") && text().includes("हिंदी"));
   expect("it shows the sentence to say", text().includes("800"));
 
@@ -733,6 +778,19 @@ async function theDeviceCheck(apiBase) {
   });
   await settle(100);
   expect("it starts listening", speech.listening);
+
+  // Real Chrome can end a session having heard speech and still return nothing,
+  // with no error at all. Silence from us is the wrong answer to that.
+  await React.act(async () => {
+    speech.endWithNothing();
+  });
+  await settle(400);
+  expect("a session that returns nothing says so", text().includes("did not catch that"));
+
+  await React.act(async () => {
+    sayIt[0].click();
+  });
+  await settle(100);
 
   await React.act(async () => {
     speech.deliver("कल से काम शुरू, ८०० रुपये रोज़, हर शनिवार पेमेंट");
