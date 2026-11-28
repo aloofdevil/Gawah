@@ -13,7 +13,10 @@ another person's file is item 1.
 |---|---|---|
 | P2 | FYI: P3 added the 2-line `/utterance` rate limit to `routes_deal.py` | 1 |
 | P1 | Decide whether `stt: "sarvam"` should use `/api/stt` (today it never does) | 2 |
-| P3 (human) | Render service, Sarvam and Gemini keys, test on phones | 6 |
+| P2 | Pull before editing `routes_deal.py`; don't re-add the limit | 7 |
+| All | 👍 the optional `GEMINI_MODEL` env var | 8 |
+| P1 | FYI: new error codes (413, 429, 502, 409) | 9 |
+| P3 (human) | Merge to `main`, Render service, Sarvam and Gemini keys, test on phones | 6, 7 |
 | — | Everything else: no action, just know the behaviour | |
 
 ---
@@ -66,6 +69,55 @@ multipart `file` + `lang` and returns `{text}`.
   on mocks in production.
 - The image uses one uvicorn worker, runs as a non-root user, keeps SQLite in the
   `/data` volume, and listens on `$PORT` if set (Render), else 8000.
+
+## Things to take care of
+
+**7. Merging.**
+- `p3-infra` already contains `p2-brain` and `main` up to `21fca5f`. Merging it into
+  `main` therefore brings P2's work to `main` too, as a fast-forward with no conflicts.
+- After that merge, P2 should pull before editing `routes_deal.py`. **Do not add the
+  `/utterance` limit a second time** (item 1).
+
+**8. CONTRACT CHANGE (small, optional): `GEMINI_MODEL`.**
+- This env var is not in contract 2.1. It defaults to `gemini-2.5-flash`, so leaving
+  it unset changes nothing.
+- It exists so a retired Gemini model can be swapped without a code change. If Gemini
+  answers with an error, the app quietly uses the rules, so check `/api/config` and
+  the server logs (`gemini failed (...)`) when testing with a key.
+- Please 👍 in the group (rule 2.8).
+
+**9. New error responses (P1, FYI).** All of them use `{"detail": "..."}`.
+
+| Endpoint | Status | When |
+|---|---|---|
+| `/deals/{id}/audio` | 413 | Upload > 5 MB |
+| `/deals/{id}/audio` | 400 | Empty file |
+| `/deals/{id}/audio` | 409 | Sealed deal, or more than 200 recordings |
+| `/deals/{id}/receipt` | 409 | `"deal is not sealed yet"` |
+| `/stt`, `/tts` | 502 | Sarvam failed; the detail says why |
+| `/stt`, `/tts`, `/utterance` | 429 | `"rate limit exceeded: 30 per 1 minute"` |
+
+**10. Deployment.**
+- Render's free tier has no persistent disk, so **deals are lost when the service
+  restarts or redeploys**. For a demo, seal and verify in the same session, or attach
+  a disk at `/data`.
+- The free tier sleeps when idle and takes ~50 s to wake. Open the link before judging.
+- **Keep one uvicorn worker.** The DB write lock and the rate-limit counters are
+  in-process; more workers would break both.
+- **Where the rate limit gets the IP:** the right-most `X-Forwarded-For` entry, which
+  is correct behind exactly one proxy (Render). Behind a second proxy (a CDN in front
+  of Render) every user would share one budget; change `config.client_ip` then.
+
+**11. Known limitations.**
+- **TTS length:** `/tts` plays the first audio chunk Sarvam returns. This is fine for
+  our template sentences; text over 2500 characters is refused with 422.
+- **Untested with real keys:** Sarvam and Gemini are tested only with fakes. The
+  first real-key test may need small fixes in `voice/sarvam.py` or `extract/llm.py`.
+- **Anyone with a deal id can read the receipt.** That is by design (QR verify) and
+  matches P2's note.
+- **Lint (P2, FYI):** `ruff --select E,F` flags 4 things in P2's tests:
+  - an unused `Terms` import in `test_gaps.py`,
+  - 3 lines over 125 characters in `test_routes_deal.py`.
 
 ## Status of `p3-infra`
 
