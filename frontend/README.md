@@ -54,7 +54,9 @@ times over:
 3. **refusing consent** — a "no" must stop the deal and keep nothing
 4. **reloading mid-deal** — `/?deal=…` resumes at the right step, from four
    different points in the flow
-5. **scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
+5. **losing a race** — the deal is stopped or sealed from another device while
+   this screen is open; the 409 must move the screen, not show a dead end
+6. **scanning the QR** — `/verify?id=…` pulls the receipt and checks the seal
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a

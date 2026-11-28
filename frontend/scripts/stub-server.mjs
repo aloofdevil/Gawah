@@ -64,7 +64,9 @@ function readBody(request) {
   });
 }
 
-export function createStubServer(mockApi) {
+export function createStubServer(mocks) {
+  const { mockApi, peekDeal } = mocks;
+
   return createServer(async (request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     const path = url.pathname.replace(/^\/api/, "");
@@ -92,6 +94,22 @@ export function createStubServer(mockApi) {
       if (deal) {
         const [, id, rest = ""] = deal;
         const body = method === "POST" ? await readBody(request) : {};
+
+        // The real backend refuses to change a deal that has been stopped or
+        // sealed (P2's contract notes, items 1, 3 and 6). The mock is more
+        // permissive, so the rule is applied here — otherwise the frontend's
+        // recovery from those 409s would never be exercised.
+        if (method === "POST" && ["/consent", "/utterance", "/confirm"].includes(rest)) {
+          const current = peekDeal(id);
+          if (current) {
+            if (current.consent.a === false || current.consent.b === false) {
+              return send(response, 409, { detail: "deal stopped: consent was refused" });
+            }
+            if (current.status === "sealed") {
+              return send(response, 409, { detail: "deal is sealed and can no longer change" });
+            }
+          }
+        }
 
         try {
           if (rest === "" && method === "GET") {
@@ -158,7 +176,7 @@ export function createStubServer(mockApi) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { module } = await loadMocks();
   const port = Number(process.env.PORT ?? 8787);
-  createStubServer(module.mockApi).listen(port, "127.0.0.1", () => {
+  createStubServer(module).listen(port, "127.0.0.1", () => {
     console.log(`stub backend on http://127.0.0.1:${port}/api`);
     console.log("point the app at it with:");
     console.log(

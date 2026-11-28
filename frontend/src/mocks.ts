@@ -510,6 +510,15 @@ export const mockApi = {
   },
 };
 
+/**
+ * Read a deal with no simulated latency. For tooling only — the stub server
+ * checks a deal's state before handling a request, and should not pay the
+ * mock's artificial delay twice on every call.
+ */
+export function peekDeal(id: string): Deal | null {
+  return deals.get(id) ?? null;
+}
+
 /** Preload a mid-flow fixture so a screen can be built in isolation. */
 export function seedDeal(fixture: Deal): Deal {
   const deal = clone(fixture);

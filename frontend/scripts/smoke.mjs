@@ -492,6 +492,124 @@ async function resumeADeal(apiBase) {
   return failed;
 }
 
+// ---- someone else changes the deal underneath us -----------------------------
+
+/**
+ * Two phones, one deal. While this screen is open, the deal is stopped (or
+ * sealed) from elsewhere. The next thing we send comes back 409, and the app
+ * must move to where the deal actually is instead of showing a dead end.
+ */
+async function loseTheRace(apiBase) {
+  console.log("\n— another device changes the deal underneath us");
+
+  let failed = 0;
+
+  async function mount(id) {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: `http://localhost:5173/?deal=${id}`,
+      pretendToBeVisual: true,
+    });
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    Object.defineProperty(globalThis, "navigator", {
+      value: dom.window.navigator,
+      configurable: true,
+      writable: true,
+    });
+    delete dom.window.SpeechRecognition;
+    dom.window.speechSynthesis = undefined;
+    globalThis.speechSynthesis = undefined;
+
+    const loaded = await loadApp({ useMock: false, apiBase });
+    const reactRoot = loaded.ReactDOM.createRoot(document.getElementById("root"));
+    await loaded.React.act(async () => {
+      reactRoot.render(loaded.React.createElement(loaded.App));
+    });
+    const wait = async (ms) => {
+      await loaded.React.act(async () => {
+        await new Promise((done) => dom.window.setTimeout(done, ms));
+      });
+    };
+    await wait(1200);
+    return { ...loaded, dom, reactRoot, wait };
+  }
+
+  function screen() {
+    return document.getElementById("root").textContent ?? "";
+  }
+
+  function type(dom, value) {
+    const field =
+      document.querySelector("textarea") ??
+      Array.from(document.querySelectorAll("input")).find((node) => node.type !== "file");
+    const proto =
+      field instanceof dom.window.HTMLTextAreaElement
+        ? dom.window.HTMLTextAreaElement.prototype
+        : dom.window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  }
+
+  function clickText(dom, label) {
+    const button = Array.from(document.querySelectorAll("button")).find((node) =>
+      node.textContent?.includes(label),
+    );
+    if (!button || button.disabled) throw new Error(`cannot press "${label}"`);
+    button.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  }
+
+  // 1. The deal is refused elsewhere while this screen asks for consent.
+  {
+    const id = await buildDeal(apiBase, "consent");
+    const app = await mount(id);
+    await app.React.act(async () => {
+      await post(apiBase, `/deals/${id}/consent`, { party: "b", transcript: "illa" });
+    });
+
+    await app.React.act(async () => type(app.dom, "haan"));
+    await app.React.act(async () => clickText(app.dom, "Send"));
+    await app.wait(1500);
+
+    if (!screen().includes("Deal stopped")) {
+      failed += 1;
+      console.log(
+        `  FAIL a refusal elsewhere should stop this screen too\n  --- screen ---\n${screen().slice(0, 400)}\n`,
+      );
+    }
+    await app.React.act(async () => app.reactRoot.unmount());
+    await app.cleanup();
+  }
+
+  // 2. The deal is sealed elsewhere while this screen is confirming.
+  {
+    const id = await buildDeal(apiBase, "confirming");
+    const app = await mount(id);
+    await app.React.act(async () => {
+      await post(apiBase, `/deals/${id}/confirm`, { party: "a", transcript: "haan" });
+      await post(apiBase, `/deals/${id}/confirm`, { party: "b", transcript: "houdu" });
+      await post(apiBase, `/deals/${id}/seal`, {});
+    });
+
+    await app.React.act(async () => clickText(app.dom, "Suresh has heard it"));
+    await app.wait(600);
+    await app.React.act(async () => type(app.dom, "haan"));
+    await app.React.act(async () => clickText(app.dom, "Send"));
+    await app.wait(1500);
+
+    if (!screen().includes("Sealed")) {
+      failed += 1;
+      console.log(
+        `  FAIL a seal elsewhere should bring this screen to the sealed deal\n  --- screen ---\n${screen().slice(0, 400)}\n`,
+      );
+    }
+    await app.React.act(async () => app.reactRoot.unmount());
+    await app.cleanup();
+  }
+
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
 // ---- the QR scan --------------------------------------------------------------
 
 /** Someone scans the code on the sealed screen: no file, just /verify?id=... */
@@ -546,7 +664,7 @@ async function scanTheQr(apiBase) {
 
 // The stub only runs when there is no real backend to talk to.
 const stub = EXTERNAL_BASE ? null : await loadMocks();
-const server = stub ? createStubServer(stub.module.mockApi) : null;
+const server = stub ? createStubServer(stub.module) : null;
 if (server) {
   await new Promise((listening) => server.listen(STUB_PORT, "127.0.0.1", listening));
 }
@@ -580,6 +698,8 @@ failures += await walk({
 
 failures += await resumeADeal(liveBase);
 
+failures += await loseTheRace(liveBase);
+
 failures += await scanTheQr(liveBase);
 
 if (server) await new Promise((closed) => server.close(closed));
@@ -587,7 +707,7 @@ if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: typed, spoke, refused, sealed, and checked a seal from a QR scan"
+    ? "\nsmoke: all six passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);
