@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import gaps, store, templates
+from app.config import RATE_LIMIT, limiter
 from app.confirm import detect
 from app.extract.base import run_extraction
 from app.models import (
@@ -143,6 +144,7 @@ def consent(deal_id: str, body: YesNoIn) -> dict:
 
 
 @router.post("/deals/{deal_id}/utterance")
+@limiter.limit(RATE_LIMIT)
 def utterance(deal_id: str, body: UtteranceIn, request: Request) -> dict:
     # `request` is accepted so P3's rate limiter (slowapi) can decorate this endpoint.
     def mutate(deal: Deal) -> None:
