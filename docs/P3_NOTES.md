@@ -2,16 +2,16 @@
 
 **From:** P3 (voice APIs, seal, Docker, deployment) · **For:** P1 + P2 · **Branch:** `p3-infra`
 
-`p3-infra` starts from `main` (P1's latest) with `p2-brain` merged in. P3's `main.py`
+`p3-infra` starts from `main` (P1's latest) with `p2-brain` merged in; later `main` commits are merged in too. P3's `main.py`
 mounts P2's routes, and the Docker image builds P1's frontend, so the branch needs
-both. P1 and P2 touch different files, so the merge had no conflicts. P3 did not edit
-any P1 or P2 file.
+both. P1 and P2 touch different files, so the merge had no conflicts. The only P3 edit to
+another person's file is item 1.
 
 **Action needed at a glance**
 
 | Who | What | Item |
 |---|---|---|
-| P2 | Add the `/utterance` rate limit (2 lines; the limiter is ready) | 1 |
+| P2 | FYI: P3 added the 2-line `/utterance` rate limit to `routes_deal.py` | 1 |
 | P1 | Decide whether `stt: "sarvam"` should use `/api/stt` (today it never does) | 2 |
 | P3 (human) | Render service, Sarvam and Gemini keys, test on phones | 6 |
 | — | Everything else: no action, just know the behaviour | |
@@ -20,21 +20,14 @@ any P1 or P2 file.
 
 ## Hand-offs
 
-**1. Rate limit on `/utterance` (P2, your item 9).** The `limiter` lives in
-`app/config.py`, as you asked. `/stt` and `/tts` already use it. To add it to
-`/utterance` in `routes_deal.py`:
-
-```python
-from app.config import RATE_LIMIT, limiter
-
-@router.post("/deals/{deal_id}/utterance")
-@limiter.limit(RATE_LIMIT)          # "30/minute" per client IP
-def utterance(deal_id: str, body: UtteranceIn, request: Request) -> dict:
-```
-
-A 429 is already turned into `{"detail": "..."}` in `main.py`. P3 left this to you
-because the file is yours. slowapi only enforces a limit through the decorator, so
-`main.py` cannot add one from outside.
+**1. Rate limit on `/utterance` (P2, your item 9): done by P3, FYI.**
+- P3 added the two lines to `routes_deal.py`:
+  `from app.config import RATE_LIMIT, limiter` and `@limiter.limit(RATE_LIMIT)` on `utterance`.
+  Nothing else in your file changed.
+- The commit is separate (`p2 routes: rate-limit /utterance ...`), so you can review
+  or revert it on its own.
+- `tests/conftest.py` resets the limiter before every test, so your suite never sees
+  a 429 as it grows.
 
 **2. Server STT is not wired up in the frontend (P1, FYI).** With `SARVAM_API_KEY` set,
 `/api/config` says `stt: "sarvam"` and `/api/stt` works. However, `serverStt()` in
@@ -81,7 +74,7 @@ multipart `file` + `lang` and returns `{text}`.
   `README.md`, `requirements.txt` (pinned), `main.py`, `config.py`, `seal.py`,
   `extract/llm.py`, `voice/sarvam.py`, `routes_trust.py`, `tests/test_seal.py`.
   There is also a `.dockerignore`, so `.env` can never be baked into an image.
-- **Tests:** `python -m pytest` passes: 205 tests (P2's 139 + 66 new). They cover the
+- **Tests:** `python -m pytest` passes: 206 tests (P2's 139 + 67 new). They cover the
   seal, tampering of every sealed field, verify edge cases, `/audio` limits, `/config`,
   error shapes, the SPA fallback (including path traversal), and the rate limit (429).
   They also cover Sarvam's success and failure paths, and the Gemini parse, merge,
@@ -92,7 +85,7 @@ multipart `file` + `lang` and returns `{text}`.
     receipt shows ❌ `rate 800 vs 900`. Data survives `docker compose restart`.
   - The 31st `/tts` call within a minute gets 429.
 - **P1's `npm run smoke` against the container:** all passes OK (typed, spoken,
-  refused, QR verify).
+  refused, reload mid-deal, QR verify).
 - **Security pass:** `git log -p | grep -iE "api_key|sk-|AIza"` finds no keys. The only
   match is `queue-microtask-1.2.3` in `package-lock.json`.
 

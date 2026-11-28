@@ -125,7 +125,8 @@ when idle: open the link once, about a minute before a demo.
 
 ## Limits and safety
 
-- **Rate limit:** 30 requests per minute per IP on `/api/stt` and `/api/tts`. Behind
+- **Rate limit:** 30 requests per minute per IP on `/api/stt`, `/api/tts` and
+  `/api/deals/{id}/utterance`. Behind
   Render's proxy, the IP is the right-most `X-Forwarded-For` entry, the one the proxy
   adds itself. A 429 answers `{"detail": "rate limit exceeded: ..."}`.
 - **Error shape:** every error is `{"detail": "message"}`, including validation
