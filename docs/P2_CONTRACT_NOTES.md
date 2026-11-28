@@ -8,14 +8,9 @@ While building P2's part against the build plan and P1's `contract/` fixtures, I
 
 | Who | What | Item |
 |---|---|---|
-| P3 | Flatten 422 errors to `{"detail": "string"}` in `main.py` | 8 |
-| P3 | Put the slowapi `limiter` in `config.py` so `/utterance` can use it | 9 |
-| P3 | Use `store.update_deal` in `/seal` and `/audio` | 10 |
-| P3 | `get_extractor()` shape; return real ints/bools | 11 |
-| P3 | Run uvicorn from `backend/` | 14 |
-| P1 | Add SQLite side files to `.gitignore` | 12 |
-| P1 | (optional) send corrections with the objector's party | 4 |
+| P1 | **Correction screen: ask and listen in the objector's language** (one line) | 16 |
 | P1 | FYI: keep the smoke-test keywords in mind if question wording changes | 15 |
+| ✅ done | P3: items 8, 9, 10, 11, 14 · P1: items 4, 7, 12 | |
 | — | Everything else: no action, just know the behaviour | |
 
 ---
@@ -99,6 +94,10 @@ backend/data/
 
 If you change how the smoke test detects questions, tell me and I'll keep the wording compatible.
 
+**16. Correction language (P1).** After item 4, a correction from B is sent as `party: "b"`, so the backend records it with B's language. But `Correction.tsx` still prompts and **listens in A's language** (`const lang = deal.parties.a.lang`). In the plan's own run (Raju, Kannada, says "ಇಲ್ಲ → 900 rupaye"), Chrome would listen with `hi-IN` while Raju speaks Kannada and mishear him. The recorded transcript would also be labelled `kn` while the text is Hindi-recognised.
+→ Fix: `const lang = deal.parties[from].lang;` in `Correction.tsx`. The prompt and hint already exist in all 3 languages.
+→ The backend already handles this. Corrections in Kannada script are understood (tested: `ಇಲ್ಲ, 900 ರೂಪಾಯಿ` from party `b` → rate 900, both confirmations reset), and so are romanized and Devanagari corrections.
+
 ## Limits (security)
 
 | Thing | Limit |
@@ -119,28 +118,45 @@ If you change how the smoke test detects questions, tell me and I'll keep the wo
 
 ## Status of `p2-brain`
 
-**Done:**
-- All P2 files:
-  - `backend/app/`: `models.py`, `store.py`, `extract/rules.py`, `extract/base.py`, `gaps.py`, `templates.py`, `confirm.py`, `routes_deal.py`
-  - `backend/tests/`: `test_rules.py`, `test_gaps.py`, `test_routes_deal.py` (the third is new: it covers the API end to end)
-- **139 tests passing.** They include:
-  - every Part 4 sentence in romanized Hindi, Devanagari and Kannada script
-  - regression cases from probing realistic phrasings
-  - a fuzz test: 1,500 random mixed-script inputs, never a crash, never an invalid term
-  - 20 simultaneous updates on one deal with none lost, plus every 404/409 check
-- **P1's real frontend ran against this backend.** P1's `npm run smoke` passed all three passes against our server over real HTTP: typed, spoken, and the QR verify.
-  - The 3 trust endpoints (seal / receipt / verify) were local stand-ins for P3's, never committed.
-  - The QR pass needed a one-line change in the scratch copy: it creates its deal in the mock store, so I pointed it at the real API.
-- Human-check sheets are in `docs/P2_HUMAN_CHECKS.md`: the Kannada review (generated from the real templates) and the real-speaker test log.
+`p2-brain` was fast-forwarded to `p3-infra` (Sat), which already contained `p2-brain` and P1's `main` up to `21fca5f`, so it has everyone's work. No merge commit, no conflicts. P3's only edit to a P2 file is the 2-line `/utterance` rate limit (item 9), which is kept as is.
 
-**Waiting on others:**
+**Done and verified:**
+- **All P2 files.** 215 tests pass (`cd backend && python -m pytest`), and that includes P3's tests.
+  - P2's tests cover:
+    - every Part 4 sentence in romanized Hindi, Devanagari and Kannada script
+    - realistic-phrasing regressions
+    - a fuzz test of 1,500 random mixed-script inputs
+    - concurrency, and every 404/409 check
+  - **New: the AI-extractor path through `extract/base.py`**, using a fake Gemini that misbehaves on purpose:
+    - it can't overwrite a filled term outside a correction
+    - it can only fill `expected_field` when one is set
+    - a correction overwrites and resets both confirmations
+    - a crash, timeout or bad JSON falls back to the rules
+    - a broken `get_extractor()` falls back to the rules
+    - no key means the rules
+  - `ruff --select E,F` is clean on all P2 files (P3's lint FYI is fixed).
+- **Real `main.py`:** all tests pass through P3's app. 422s come back as `{"detail": "string"}`.
+- **Fresh-clone test (P2 Sun task), done Sat on P3's branch:** `git clone --branch p3-infra` → no `.env` → `docker compose up --build`.
+  - It starts healthy in keyless mode (`/api/config` = browser/browser/rules), serves the frontend at `/`, and the SPA serves `/verify`.
+  - **Part 4 full run over HTTP, 21/21 checks pass:**
+    - Suresh (hi) and Raju (kn) both consent
+    - the Devanagari sentence → 4 terms → asks hours, food, late in Hindi
+    - readback in Hindi and in Kannada
+    - B says ಇಲ್ಲ, so seal is refused (409)
+    - B corrects in Kannada → 900, confirmations reset
+    - both say yes → sealed; the sealed deal is read-only
+    - verify: untouched receipt ✅; tampered `rate` → ❌ `rate: 800 vs 900`
+  - **P1's `npm run smoke` against the container:** all 5 passes OK (typed, spoken, refused, reload mid-deal, QR verify).
+  - The sealed deal survives `docker compose restart`. `/utterance` allows 30 requests a minute, then returns 429 with a string `detail`. The container runs as a non-root user.
+  - Re-run it any time with `python backend/tests/e2e_part4.py http://127.0.0.1:8000/api`. It uses only the standard library and exits non-zero on any failure.
+- **Secret scan:** `git log --all -p` shows no API keys.
+
+**Still waiting:**
 
 | Waiting on | What | Then P2 does |
 |---|---|---|
-| P3 | `limiter` in `config.py` (item 9) | Add `@limiter.limit("30/minute")` to `/utterance` |
-| P3 | `main.py` with the 422 handler (item 8) | Run the full test suite through the real `main.py` |
-| P3 | `extract/llm.py` (`get_extractor`) | Test the LLM path and the fallback through `base.py` |
-| P3 | Dockerfile + compose | Fresh-clone test: `git clone` → no `.env` → `docker compose up` → full flow |
-| P1 | `.gitignore` lines (item 12) | — |
+| P1 | Item 16: correction asked/heard in the objector's language | Re-run Part 4 with a Kannada correction through the UI |
+| Team | Merge to `main` (P3 item 7) | Repeat the fresh-clone test on `main` |
+| P3 (human) | Render deploy + real Sarvam/Gemini keys | Test the live link: Gemini on Hinglish, every Kannada question via Sarvam TTS |
 | Kannada speaker | Review `docs/P2_HUMAN_CHECKS.md` §1 | Apply fixes to `templates.py` and the word lists |
 | 5 speakers (Sun) | Real-speaker test, §2 | Add every missed word, plus a test for each |
