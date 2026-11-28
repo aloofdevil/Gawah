@@ -131,45 +131,61 @@ demo it, rather than finding out in front of the judges. Installing a Kannada
 voice on the demo machine is the other option.
 
 Kannada is the one thing every measurement agreed on: no probe, on any profile,
-on any run, found a Kannada voice. The Hindi line in that output is less solid
-than it looks — see the next section.
+on any run, in any frame, found a Kannada voice. Hindi *is* there — though a
+page can fail to see it; see the next section.
 
-### Two identical-looking Chromes disagree about which voices exist
+### A page opened while Chrome starts can be stuck without Hindi — found and fixed
 
-This one I have to leave open, with the measurements, because it decides whether
-Hindi reads back as speech.
+Last time I left this open as two identical-looking Chromes that disagreed. It
+has an answer, and it was a real bug.
 
-`chrome:check` consistently reports `hi-IN Google हिन्दी` plus three Google
-English voices — 24 voices in all. A minimal probe, launched with the same Chrome
-binary, the same flags, the same freshly-made temp profile, loading the same
-built page, consistently reports **five Microsoft English voices and nothing
-else** — no Hindi, no Google voices at all, still none after sixty seconds of
-polling. Three runs each way, no overlap.
+**What happens.** Chrome loads its Google voices — on this machine, the only
+Hindi voice there is — shortly after it starts. A page that was already open
+when they loaded never sees them. `getVoices()` keeps returning the five
+Windows English voices and no `voiceschanged` ever fires, for as long as that
+page lives. When the page asked for voices as soon as it loaded, this happened
+in **9 launches of 12**. Within a stuck launch, measured in the same browser:
 
-What I checked and ruled out: the launch flags (copied across one at a time,
-including the fake-media ones), the page (the probe serves the same `dist/`),
-elapsed time (sixty seconds versus the harness's eight), and whether either was
-attaching to some other browser (see below). I could not find the cause.
+| | voices | Hindi |
+|---|---|---|
+| the page, 15s in | 5 | no |
+| the same page after a reload | 24 | yes |
+| a new tab | 24 | yes |
+| a hidden iframe created in the stuck page | 24 | yes — and it speaks Hindi through `Google हिन्दी`, start to end |
 
-Two things follow, and they are the parts that matter:
+**Why it mattered.** Gawah is one page that stays open. Open Chrome straight
+onto it — the demo laptop just after boot, a home-screen shortcut — and every
+Hindi line of the deal, readback included, fell to big text with "please read it
+out", while a working Hindi voice sat in the browser.
 
-- **Do not take either number as this machine's answer.** `/check`, opened in the
-  Chrome you will actually demo from, is the only reading worth trusting. That is
-  what the page is for.
-- **The app is correct either way**, which is why this is a note and not a bug.
-  `useTTS` waits up to 2.5s for a voice to appear before concluding there is
-  none, does not report any language as missing until the list has settled, and
-  re-reads the live voice list on every single utterance — so a voice that turns
-  up late is used the next time we speak, never written off for the session. The
-  `a voice that arrives after we gave up on it` smoke pass holds that last part
-  down: it fails if anyone reorders those checks.
+**The fix, in `useTTS`.** When the page's own list is missing a language, ask a
+fresh hidden iframe; if it can see more voices, speak through it from then on.
+The probe also runs once when the list settles, so `/check` and the readback
+know the truth before anything is spoken. Reprobes are throttled to one per ten
+seconds, so Kannada — missing everywhere — does not cost a frame per line.
 
-**A correction to what I said earlier.** I reported that the per-language "no
-voice" cache was a bug that would strand a Hindi speaker on big text for a whole
-session. It is not. `findVoice` reads the live list *before* it consults the
-cache, so the cache only ever skips the waiting, never a voice that has since
-appeared. I wrote the fix, could not make a test fail without it, and took the
-fix back out. The test stayed, as a guard on the ordering.
+**Proven both ways, in real Chrome.** `chrome:check` now asks for voices the
+instant it attaches, which reproduces the stuck page, and records every
+utterance Chrome is actually handed, with the events Chrome fires for it. On
+stuck launches, with the fix: the readback is spoken in `hi-IN Google हिन्दी`,
+through the app's frame, once, start to end. With the fix disabled, the same
+check on a stuck launch fails: no Hindi speech, and the screen asks a human to
+read it out. The ninth smoke pass covers the same thing in jsdom and fails six
+ways without the fix.
+
+**Corrections to what I said before.** I wrote that the two Chromes disagreed
+"consistently, three runs each way, no overlap". That was a small sample that
+happened to line up — it is a race, not a constant. And `chrome:check`'s early
+Hindi readings were real, but they were the lucky launches, not this machine's
+whole truth. Earlier still, I called the per-language "no voice" cache in
+`useTTS` a bug; it was not — `findVoice` reads the live list before the cache,
+so the cache only skips waiting. That fix came out; its guard test stayed.
+
+One thing I chased and am *not* claiming: whether speech *recognition* gets
+stuck the same way. Two runs returned a transcript from a tab opened after
+startup and none from the startup page — but the words were nothing the audio
+said, and five later launches returned nothing from either. That is noise, not
+evidence.
 
 ### My harness could attach to a browser it had not launched — fixed
 

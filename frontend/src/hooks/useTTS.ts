@@ -28,13 +28,112 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisV
   );
 }
 
-// Chrome fills the voice list in two stages: the operating system's own voices
-// first, then its remote ones — and hi-IN is remote. Measured in Chrome 158, a
-// page that asks straight away sees five Microsoft English voices and concludes
-// there is no Hindi voice; a second later "Google हिन्दी" appears. Concluding too
-// early is the damaging direction: the readback tells a Hindi speaker to have
-// the deal read out loud when the device could have read it to them.
+// How long to let the page's own voice list fill before drawing conclusions.
 const SETTLE_MS = 2500;
+// How long a fresh frame gets to report its voices.
+const FRAME_WAIT_MS = 1500;
+// How often a missing language may trigger another fresh frame. Kannada is
+// missing on most machines, and every Kannada line should not cost a frame.
+const REPROBE_MS = 10_000;
+
+// ---- where voices come from ----------------------------------------------------
+//
+// Measured in Chrome 158 on Windows, in fresh profiles: Chrome loads its Google
+// voices — on this kind of machine, the only Hindi voice there is — shortly
+// after it starts. A page that was already open when they loaded never sees
+// them. getVoices() keeps returning the operating system's five English voices
+// and no voiceschanged fires, for as long as that page lives. When the page
+// asked for voices as soon as it loaded, that happened in 9 launches of 12. A
+// reload sees all 24 voices; so does a new
+// tab; and so, every time, does a hidden iframe created after the fact — whose
+// speechSynthesis then speaks Hindi through "Google हिन्दी", start to end.
+//
+// Gawah is one page that stays open, so a person whose Chrome was opened
+// straight onto it would otherwise get big text for every Hindi line of the
+// deal, with a working Hindi voice sitting in the browser. So when the page's
+// own list is missing a language, we ask a fresh frame, and if the frame can
+// see more, we speak through it from then on.
+
+interface VoiceSource {
+  synth: SpeechSynthesis;
+  Utterance: typeof SpeechSynthesisUtterance;
+  /** Null for the page's own speechSynthesis. */
+  frame: HTMLIFrameElement | null;
+}
+
+let source: VoiceSource | null = null;
+let lastProbe = 0;
+let probing: Promise<void> | null = null;
+/** Every mounted hook, told when we switch to a frame's voices. */
+const adopters = new Set<() => void>();
+
+function currentSource(): VoiceSource | null {
+  if (source) return source;
+  if (typeof window === "undefined" || !window.speechSynthesis) return null;
+  source = {
+    synth: window.speechSynthesis,
+    Utterance: window.SpeechSynthesisUtterance,
+    frame: null,
+  };
+  return source;
+}
+
+function readFrame(frame: HTMLIFrameElement): Promise<VoiceSource | null> {
+  return new Promise((done) => {
+    const view = frame.contentWindow as (Window & typeof globalThis) | null;
+    const synth = view?.speechSynthesis;
+    const Utterance = view?.SpeechSynthesisUtterance;
+    if (!synth || !Utterance) {
+      done(null);
+      return;
+    }
+    const finish = () => done({ synth, Utterance, frame });
+    if (synth.getVoices().length > 0) {
+      finish();
+      return;
+    }
+    const timer = window.setTimeout(finish, FRAME_WAIT_MS);
+    synth.addEventListener("voiceschanged", () => {
+      window.clearTimeout(timer);
+      finish();
+    });
+  });
+}
+
+/** Ask a brand-new frame which voices exist, and switch to it if it knows more. */
+function probeFreshFrame(): Promise<void> {
+  if (probing) return probing;
+  if (Date.now() - lastProbe < REPROBE_MS) return Promise.resolve();
+  const current = currentSource();
+  if (!current || typeof document === "undefined" || !document.body) {
+    return Promise.resolve();
+  }
+  lastProbe = Date.now();
+
+  probing = (async () => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.title = "voices";
+    frame.style.display = "none";
+    document.body.appendChild(frame);
+
+    const fresh = await readFrame(frame);
+    if (fresh && fresh.synth.getVoices().length > current.synth.getVoices().length) {
+      current.synth.cancel();
+      current.frame?.remove();
+      source = fresh;
+      for (const notify of adopters) notify();
+    } else {
+      frame.remove();
+    }
+  })().finally(() => {
+    probing = null;
+  });
+  return probing;
+}
+
+// ---- the hook ------------------------------------------------------------------
 
 export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -46,51 +145,85 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   const noVoiceFor = useRef(new Set<Lang>());
 
   useEffect(() => {
-    if (typeof window === "undefined" || !window.speechSynthesis) {
+    if (!currentSource()) {
       setSettled(true);
       return;
     }
-    const load = () => setVoices(window.speechSynthesis.getVoices());
+    let bound: SpeechSynthesis | null = null;
+    const load = () => {
+      const now = currentSource();
+      if (!now) return;
+      if (bound !== now.synth) {
+        bound?.removeEventListener("voiceschanged", load);
+        now.synth.addEventListener("voiceschanged", load);
+        bound = now.synth;
+      }
+      setVoices(now.synth.getVoices());
+    };
     load();
-    window.speechSynthesis.addEventListener("voiceschanged", load);
-    const timer = window.setTimeout(() => setSettled(true), SETTLE_MS);
+    adopters.add(load);
+
+    let live = true;
+    const timer = window.setTimeout(() => {
+      const list = currentSource()?.synth.getVoices() ?? [];
+      const anyMissing = (["hi", "kn", "en"] as Lang[]).some((lang) => !pickVoice(list, lang));
+      // Before saying a language has no voice, make sure the page is not just
+      // stuck on the list it saw at startup.
+      const done = () => {
+        if (live) setSettled(true);
+      };
+      if (anyMissing) void probeFreshFrame().finally(done);
+      else done();
+    }, SETTLE_MS);
+
     return () => {
-      window.speechSynthesis.removeEventListener("voiceschanged", load);
+      live = false;
+      bound?.removeEventListener("voiceschanged", load);
+      adopters.delete(load);
       window.clearTimeout(timer);
     };
   }, []);
 
-  /** The voice for this language, waiting out Chrome's second stage if needed. */
+  /** A voice for this language, and the speechSynthesis it belongs to. */
   const findVoice = useCallback(
-    async (lang: Lang): Promise<SpeechSynthesisVoice | null> => {
-      const synth = window.speechSynthesis;
-      if (!synth) return null;
+    async (lang: Lang): Promise<{ voice: SpeechSynthesisVoice; from: VoiceSource } | null> => {
+      if (!currentSource()) return null;
       const deadline = Date.now() + SETTLE_MS;
       for (;;) {
         // The live list is read first, before the cache is consulted at all.
         // That ordering is what makes the cache safe: it only ever skips the
         // waiting, never a voice that has since turned up. Check the cache
-        // first and a language written off at second one stays written off for
-        // the rest of the session, even once Chrome's remote voices arrive —
-        // the `a voice that arrives after we gave up on it` smoke pass fails if
-        // anyone reorders this.
-        const voice = pickVoice(synth.getVoices(), lang);
+        // first and a language written off once stays written off for the
+        // rest of the session — the `a voice that arrives after we gave up on
+        // it` smoke pass fails if anyone reorders this.
+        const from = currentSource()!;
+        const voice = pickVoice(from.synth.getVoices(), lang);
         if (voice) {
           noVoiceFor.current.delete(lang);
-          return voice;
+          return { voice, from };
         }
-        if (noVoiceFor.current.has(lang) || Date.now() > deadline) {
-          noVoiceFor.current.add(lang);
-          return null;
-        }
+        if (noVoiceFor.current.has(lang) || Date.now() > deadline) break;
         await new Promise((done) => window.setTimeout(done, 150));
       }
+
+      // Nothing in the page's own list. That list may be the stale one from
+      // startup, so ask a fresh frame before giving up.
+      await probeFreshFrame();
+      const from = currentSource()!;
+      const voice = pickVoice(from.synth.getVoices(), lang);
+      if (voice) {
+        noVoiceFor.current.delete(lang);
+        return { voice, from };
+      }
+      noVoiceFor.current.add(lang);
+      return null;
     },
     [],
   );
 
   const cancel = useCallback(() => {
     window.speechSynthesis?.cancel();
+    if (source && source.synth !== window.speechSynthesis) source.synth.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -123,22 +256,24 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
         }
       }
 
-      const synth = window.speechSynthesis;
-      const voice = synth ? await findVoice(lang) : null;
-      if (!synth || !voice) {
+      const found = await findVoice(lang);
+      if (!found) {
         // No voice for this language. The screen shows big text instead.
         setSpeaking(false);
         return false;
       }
 
+      const { voice, from } = found;
       await new Promise<void>((resolve) => {
-        const utterance = new SpeechSynthesisUtterance(text);
+        // Built with the frame's own constructor, so the utterance, the voice
+        // and the synth all belong to one window — the combination measured.
+        const utterance = new from.Utterance(text);
         utterance.voice = voice;
         utterance.lang = SPEECH_LOCALE[lang];
         utterance.rate = 0.9;
         utterance.onend = () => resolve();
         utterance.onerror = () => resolve();
-        synth.speak(utterance);
+        from.synth.speak(utterance);
       });
 
       setSpeaking(false);
@@ -149,9 +284,9 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
 
   useEffect(() => cancel, [cancel]);
 
-  // Only reported once the list has settled: "no voice yet" and "no voice on
-  // this device" look identical for the first second, and only one of them is
-  // worth telling anyone about.
+  // Only reported once the list has settled — and a fresh frame has been asked —
+  // because "no voice yet" and "no voice on this device" look identical at
+  // first, and only one of them is worth telling anyone about.
   const missingVoices = (["hi", "kn", "en"] as Lang[]).filter(
     (lang) => provider === "browser" && settled && !pickVoice(voices, lang),
   );

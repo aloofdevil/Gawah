@@ -220,6 +220,50 @@ window.__g = {
   },
   voices: () =>
     (window.speechSynthesis ? speechSynthesis.getVoices() : []).map((v) => ({ lang: v.lang, name: v.name })),
+  /** What a brand-new frame can see — the page's own list can be stuck. */
+  frameVoices: () =>
+    new Promise((done) => {
+      const f = document.createElement("iframe");
+      f.style.display = "none";
+      document.body.appendChild(f);
+      const synth = f.contentWindow.speechSynthesis;
+      const read = () => {
+        const list = synth.getVoices().map((v) => ({ lang: v.lang, name: v.name }));
+        f.remove();
+        done(list);
+      };
+      if (synth.getVoices().length) return read();
+      synth.addEventListener("voiceschanged", read);
+      setTimeout(read, 3000);
+    }),
+  /**
+   * Record every utterance Chrome is actually handed, in the page and in the
+   * app's voice frames, with the events Chrome fires for it. "The screen does
+   * not say no voice" is not proof of speech — this is.
+   */
+  recordSpeech() {
+    window.__g.said = [];
+    const patch = (view, where) => {
+      const proto = view && view.SpeechSynthesis && view.SpeechSynthesis.prototype;
+      if (!proto || proto.__gawahPatched) return;
+      const original = proto.speak;
+      proto.speak = function (u) {
+        const entry = { where, text: u.text, voice: u.voice ? u.voice.lang + " " + u.voice.name : null, events: [] };
+        window.__g.said.push(entry);
+        u.addEventListener("start", () => entry.events.push("start"));
+        u.addEventListener("end", () => entry.events.push("end"));
+        u.addEventListener("error", (e) => entry.events.push("error:" + e.error));
+        return original.call(this, u);
+      };
+      proto.__gawahPatched = true;
+    };
+    patch(window, "page");
+    for (const f of document.querySelectorAll('iframe[title="voices"]')) patch(f.contentWindow, "frame");
+    return true;
+  },
+  said: [],
+  /** Frames the app itself made to find voices the page could not see. */
+  appFrames: () => document.querySelectorAll('iframe[title="voices"]').length,
   mic: { events: [], heard: null, error: null, started: false, ended: false },
   listen(lang) {
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -327,14 +371,34 @@ try {
   console.log(wav ? "microphone: a synthesized WAV" : "microphone: silent fake device");
 
   page = await attach(origin);
+  // Ask for voices the moment we can, the way a page opened while Chrome is
+  // still starting does. That is what leaves a page stuck on the five
+  // operating-system voices, and the app has to recover from it.
+  const askedEarly = await page.evaluate(
+    "window.speechSynthesis ? speechSynthesis.getVoices().length : -1",
+  );
   await page.evaluate(DRIVER);
   await page.evaluate('window.__g.wait(() => window.__g.text().includes("Gawah"))');
 
   // ---- what this device can actually do ----
   console.log("\n— this device");
-  // Chrome fills the voice list asynchronously.
+  // Chrome fills the voice list asynchronously, and useTTS settles at 2.5s and
+  // then asks a fresh frame — let it.
   await page.evaluate("window.__g.wait(() => window.__g.voices().length > 0, 8000).then(() => true)");
-  const voices = await page.evaluate("window.__g.voices()");
+  await new Promise((done) => setTimeout(done, 4500));
+  const pageVoices = await page.evaluate("window.__g.voices()");
+  const frameVoices = await page.evaluate("window.__g.frameVoices()");
+  const voices = frameVoices.length > pageVoices.length ? frameVoices : pageVoices;
+  const stuck = frameVoices.length > pageVoices.length;
+  const appFrames = await page.evaluate("window.__g.appFrames()");
+  console.log(
+    `  page's own list: ${pageVoices.length} voices` +
+      (stuck ? ` — STUCK; a fresh frame sees ${frameVoices.length}` : " — not stuck") +
+      ` (asked at ${askedEarly} voices)`,
+  );
+  if (stuck) {
+    expect("the app noticed and made a frame to find the rest", appFrames >= 1);
+  }
   const forLang = (prefix) => voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
   const missing = [];
   for (const [lang, label] of [["hi", "Hindi"], ["kn", "Kannada"], ["en", "English"]]) {
@@ -352,6 +416,7 @@ try {
 
   // ---- a whole deal, by typing, in a real browser ----
   console.log("\n— a whole deal, typed, in real Chrome");
+  await page.evaluate("window.__g.recordSpeech()");
   await page.evaluate(`(async () => {
     const [nameA, nameB] = Array.from(document.querySelectorAll("input")).filter((i) => i.type !== "file");
     const [langA, langB] = Array.from(document.querySelectorAll("select"));
@@ -395,7 +460,53 @@ try {
       `screen was: ${readbackScreen.slice(0, 300)}`,
     );
   } else {
-    console.log("  --   this device has a Hindi voice, so the big-text path is not exercised");
+    // Wait for Chrome to start speaking *the readback* — matched on its text,
+    // because the consent and question screens before it speak Hindi too, and
+    // any of those would satisfy a looser check.
+    const readbackText = await page.evaluate(`window.__g.wait(
+      () => document.querySelector('p[lang="hi"]')?.textContent?.trim(),
+      10000,
+    ).then((t) => t, () => null)`);
+    await page.evaluate(`window.__g.rb = ${JSON.stringify(readbackText ?? "")}`);
+    const hindi = await page.evaluate(`window.__g.wait(
+      () => window.__g.said.find((e) =>
+        (e.text || "").trim() === window.__g.rb && /^hi/i.test(e.voice || "") && e.events.includes("start")),
+      15000,
+    ).then((e) => e, () => null)`);
+    expect("the readback text is on the screen", Boolean(readbackText));
+    // Let the readback run its course before the harness moves on, so an
+    // "interrupted" on it can only mean the app cut itself off.
+    await page.evaluate(`window.__g.wait(
+      () => window.__g.said.filter((e) => (e.text || "").trim() === window.__g.rb)
+        .every((e) => e.events.some((x) => x === "end" || x.startsWith("error"))),
+      30000,
+    ).then(() => true, () => false)`);
+    const said = await page.evaluate("window.__g.said");
+    if (process.env.GAWAH_SHOW_SPEECH) console.log("       utterances:", JSON.stringify(said));
+    expect(
+      stuck
+        ? "the page was stuck without Hindi, and Chrome still speaks the readback in Hindi"
+        : "Chrome speaks the readback in Hindi",
+      Boolean(hindi),
+      `utterances: ${JSON.stringify(said)}`,
+    );
+    if (hindi) {
+      const runs = said.filter((e) => e.text === hindi.text);
+      console.log(`       spoken in ${hindi.voice}, from the ${hindi.where}`);
+      expect("the readback is spoken once, not restarted", runs.length === 1, `${runs.length} runs`);
+      // `hindi` was captured when it started; read its events again now.
+      const finalEvents = runs.at(-1)?.events ?? [];
+      expect(
+        "and Chrome reads it to the end",
+        finalEvents.includes("end"),
+        `events: ${finalEvents.join(", ")}`,
+      );
+      if (stuck) expect("and it came through the app's frame", hindi.where === "frame");
+    }
+    expect(
+      "and the screen does not ask a human to read it out",
+      !(await page.evaluate("window.__g.text()")).includes("No voice for this language"),
+    );
   }
 
   await page.evaluate('window.__g.press("Suresh has heard it")');

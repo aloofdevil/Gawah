@@ -65,7 +65,7 @@ function installDom() {
  * start, Hindi arrives late, and Kannada never comes — which is the exact shape
  * of the laptop this was written on.
  */
-function installSpeech(window, { stagedVoices = false, englishOnly = false } = {}) {
+function installSpeech(window, { stagedVoices = false, englishOnly = false, stuckPage = false } = {}) {
   let active = null;
 
   function results(text) {
@@ -120,7 +120,8 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false } = {
     { lang: "en-IN", name: "English test voice" },
   ];
   const english = everyVoice.filter((voice) => voice.lang.startsWith("en"));
-  let voices = stagedVoices || englishOnly ? english : everyVoice;
+  let voices = stagedVoices || englishOnly || stuckPage ? english : everyVoice;
+  let frames = 0;
   const spoken = [];
   const voiceListeners = new Set();
 
@@ -134,7 +135,7 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false } = {
   const synth = {
     getVoices: () => voices,
     speak: (utterance) => {
-      spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null });
+      spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null, via: "page" });
       window.setTimeout(() => utterance.onend?.(), 0);
     },
     cancel: () => {},
@@ -156,10 +157,53 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false } = {
   window.SpeechSynthesisUtterance = FakeUtterance;
   globalThis.SpeechSynthesisUtterance = FakeUtterance;
 
+  // What real Chrome does about three launches in four: the page stays stuck on
+  // the voices it saw at startup, while any frame created later sees them all.
+  // Kannada is still nowhere, as on the machine this was measured on.
+  if (stuckPage) {
+    const frameVoices = [...english, ...everyVoice.filter((voice) => voice.lang === "hi-IN")];
+    const create = window.document.createElement.bind(window.document);
+    window.document.createElement = (tag, ...rest) => {
+      const element = create(tag, ...rest);
+      if (String(tag).toLowerCase() !== "iframe") return element;
+      frames += 1;
+      class FrameUtterance {
+        constructor(text) {
+          this.text = text;
+          this.onend = null;
+          this.onerror = null;
+        }
+      }
+      const frameSynth = {
+        getVoices: () => frameVoices,
+        speak: (utterance) => {
+          spoken.push({
+            text: utterance.text,
+            voice: utterance.voice?.lang ?? null,
+            via: "frame",
+            ownUtterance: utterance instanceof FrameUtterance,
+          });
+          window.setTimeout(() => utterance.onend?.(), 0);
+        },
+        cancel: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      Object.defineProperty(element, "contentWindow", {
+        get: () => ({ speechSynthesis: frameSynth, SpeechSynthesisUtterance: FrameUtterance }),
+      });
+      return element;
+    };
+  }
+
   return {
     /** Everything handed to speechSynthesis.speak, in order. */
     get spoken() {
       return spoken;
+    },
+    /** How many iframes the app made to look for voices. */
+    get frames() {
+      return frames;
     },
     /**
      * Add a voice and fire `voiceschanged`, the way Chrome does when its remote
@@ -800,6 +844,90 @@ async function aVoiceThatArrivesLate() {
   return failed;
 }
 
+// ---- a page stuck on the voices it saw at startup -----------------------------
+
+/**
+ * Measured in real Chrome: about three launches in four, a page opened while
+ * Chrome is starting never sees Chrome's own voices — the only Hindi voice on
+ * that machine — though a frame made later sees them all and speaks Hindi.
+ * Gawah is one long-lived page, so without asking a fresh frame every Hindi
+ * line would be big text with a working voice in the browser.
+ */
+async function aPageStuckOnItsStartupVoices() {
+  console.log(`\n— a page stuck on the voices it saw at startup`);
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.Event = window.Event;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, "navigator", {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
+  });
+  const speech = installSpeech(window, { stuckPage: true });
+  const { useTTS, React, ReactDOM, cleanup } = await loadApp({ useMock: true, apiBase: "/api" });
+
+  let failed = 0;
+  function expect(what, condition) {
+    if (condition) return;
+    failed += 1;
+    console.log(`  FAIL ${what}`);
+  }
+
+  let tts = null;
+  function Probe() {
+    tts = useTTS("browser");
+    return null;
+  }
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Probe));
+  });
+  const settle = async (ms) => {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  };
+
+  await settle(2800);
+  await settle(300);
+  expect("before saying Hindi has no voice, a fresh frame is asked", speech.frames >= 1);
+  expect("and the frame's Hindi voice is reported, not missing", !tts.missingVoices.includes("hi"));
+  expect("Kannada is still honestly missing", tts.missingVoices.includes("kn"));
+
+  let ok = null;
+  await React.act(async () => {
+    ok = await tts.speak("कल से काम शुरू", "hi");
+  });
+  const hindi = speech.spoken.at(-1);
+  expect("Hindi is spoken, not shown as big text", ok === true);
+  expect("through the frame, in the Hindi voice", hindi?.via === "frame" && hindi?.voice === "hi-IN");
+  expect("with the frame's own utterance, not the page's", hindi?.ownUtterance === true);
+
+  await React.act(async () => {
+    ok = await tts.speak("Work starts tomorrow", "en");
+  });
+  expect("once adopted, the frame speaks English too", ok === true && speech.spoken.at(-1)?.via === "frame");
+
+  const framesBefore = speech.frames;
+  await React.act(async () => {
+    ok = await tts.speak("ನಾಳೆಯಿಂದ ಕೆಲಸ", "kn");
+  });
+  expect("Kannada still falls back to big text", ok === false);
+  expect("and a missing Kannada voice does not make a frame per line", speech.frames === framesBefore);
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
 // ---- the device check page ----------------------------------------------------
 
 /**
@@ -969,13 +1097,14 @@ failures += await scanTheQr(liveBase);
 
 failures += await theDeviceCheck(liveBase);
 failures += await aVoiceThatArrivesLate();
+failures += await aPageStuckOnItsStartupVoices();
 
 if (server) await new Promise((closed) => server.close(closed));
 if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: all eight passes completed"
+    ? "\nsmoke: all nine passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

@@ -42,7 +42,7 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | `npm run lint` | ESLint is clean |
 | `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
 | `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
-| `npm run smoke` | The app completes a whole deal, eight ways |
+| `npm run smoke` | The app completes a whole deal, nine ways |
 | `npm run chrome:check` | The same app in **real Chrome**, and what this device's voices actually are |
 | `npm run phone` | Serves the build to a phone over LAN HTTPS, or over USB with no certificate |
 
@@ -65,6 +65,9 @@ times over:
 8. **a voice that arrives after we gave up on it** — Chrome's remote voices can
    land after we have already concluded a language has none; the next thing we
    speak must still use them
+9. **a page stuck on the voices it saw at startup** — what real Chrome does to a
+   page opened while it is starting: no Hindi in the page, Hindi in any frame
+   made later. The app must find it and speak through the frame
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a
@@ -81,7 +84,11 @@ jsdom is not Chrome, and a made-up voice list cannot tell you whether this
 laptop has a Kannada voice — which decides what the demo looks like. This drives
 real Chrome over the DevTools protocol (using Node's built-in WebSocket, so no
 dependency), walks a whole deal by typing, and reports the device's actual
-voices. On Windows it also synthesizes an English WAV and feeds it to Chrome as
+voices — both the page's own list and what a fresh frame sees, because a page
+opened while Chrome starts can be stuck without Chrome's own voices. It asks for
+voices the instant it attaches, which reproduces that, and it records every
+utterance Chrome is really handed: the readback must be *spoken* in Hindi, once,
+start to end, not merely free of a "no voice" message. On Windows it also synthesizes an English WAV and feeds it to Chrome as
 a fake microphone, which proves the audio path: the mic opens and Chrome hears
 speech in it.
 
