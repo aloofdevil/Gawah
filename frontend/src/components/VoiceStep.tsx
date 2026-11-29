@@ -48,7 +48,10 @@ export default function VoiceStep({
   children,
 }: Props) {
   const recorder = useRecorder();
-  const [spoken, setSpoken] = useState(false);
+  // null until the prompt has been read out or found to have no voice. False
+  // from the start would put "no voice for this language" on screen for as
+  // long as the voice is reading the question aloud — on every step.
+  const [spoken, setSpoken] = useState<boolean | null>(null);
 
   const submitRef = useRef(onSubmit);
   submitRef.current = onSubmit;
@@ -150,7 +153,7 @@ export default function VoiceStep({
         {prompt}
       </p>
 
-      {!spoken && (
+      {spoken === false && (
         <p className="mb-4 text-sm text-stone-500">
           No voice for this language on this device — please read it out.
         </p>
@@ -161,7 +164,7 @@ export default function VoiceStep({
         <button
           type="button"
           onClick={() => void tts.speak(prompt, lang)}
-          className="text-base text-teal-700 underline"
+          className="min-h-11 px-4 text-base text-teal-700 underline"
         >
           Say it again
         </button>

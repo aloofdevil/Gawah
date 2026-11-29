@@ -135,7 +135,7 @@ export default function Verify() {
         </section>
       )}
 
-      <a href="/" className="mt-8 inline-block text-base text-teal-700 underline">
+      <a href="/" className="mt-8 inline-flex min-h-11 items-center text-base text-teal-700 underline">
         ← Back to Gawah
       </a>
     </main>

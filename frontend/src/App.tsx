@@ -409,7 +409,7 @@ export default function App() {
             tts.cancel();
             restart();
           }}
-          className="mt-6 w-full py-2 text-center text-base text-stone-400 underline"
+          className="mt-6 min-h-11 w-full py-2 text-center text-base text-stone-400 underline"
         >
           Start this deal over
         </button>

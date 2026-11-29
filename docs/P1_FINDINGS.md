@@ -16,6 +16,7 @@ bug report for P2 that never reached you through the repo.
 | P3 | Your item 2 is done: the app now uses `/api/stt` when config says `sarvam`. Confirm Sarvam accepts Chrome's webm/opus recording with a real key | 0 |
 | P3 | Merge to `main`: checked here, conflict-free and green (below) | 0 |
 | P3 | `docker compose up --build` on merged `main` — not run here, no Docker daemon | 0 |
+| All | FYI: the plan's Part 4 script now passes in real Chrome against the merged backend | 0b |
 | — | Everything else: no action, just know the behaviour | |
 
 ---
@@ -70,6 +71,43 @@ fails safe to Chrome's text, but tell me and I will convert it.
 `/audio` are swallowed (the upload is fire-and-forget); 502 on `/stt` falls back
 to Chrome, on `/tts` to the browser voice; 429 shows "Too many requests just
 now. Wait a moment, then try again." instead of slowapi's text.
+
+## 0b. Part 4 in a real browser, against the merged backend — Sun
+
+Everything before this ran the real browser on mocks. `chrome:check` now runs
+the plan's Part 4 script in real Chrome against a real server, at phone width.
+Against `main` + `p2-brain` merged (a throwaway worktree, uvicorn from a fresh
+venv of the pinned requirements), **all 40 checks pass**, five runs out of five
+after the harness fixes below. The server log confirms it was the real
+backend: deals, consent, utterance, readback, confirm, seal, receipt and verify
+all hit it, and no mock banner appeared. Covered: Raju's Kannada correction to
+900 back to both, the seal, the WhatsApp text, a receipt downloaded to disk,
+✅ for the untouched file and ❌ naming `rate` for an edited one, no recogniser
+at all, a refused microphone, and every screen at 360 px with no sideways
+scroll and every tap target at least 44 px.
+
+What it turned up in P1's code, fixed:
+
+- **"No voice for this language" on every voice step, while the voice was
+  reading.** `VoiceStep` started with `spoken = false` and only set it when
+  the prompt finished, so for as long as Chrome read each question aloud the
+  screen told the person to read it out themselves. jsdom never saw it: its
+  fake voice finishes at once. Now `null` until known, like `Readback` already
+  was. A smoke check, with a fake voice that takes 700 ms like a real one,
+  fails without the fix; so does a real-Chrome check made mid-sentence.
+- **Tap targets.** "Say it again" — the control a worker uses to hear the
+  question again — was 24 px tall; four others were 30–40 px. All 44 px now,
+  and the check fails under that.
+
+What it turned up in the harness, also fixed, and worth knowing because each
+would have passed for the wrong reason: the rate check matched the on-screen
+hint, which itself says "800", rather than the terms; "a changed receipt is
+caught" passed while *every* receipt was being rejected, so the untouched one
+is now verified first; and a permission denied over the protocol did not
+override the flag that auto-accepts the mic, so the blocked-mic run now gets
+its own browser that really refuses it. One run exited non-zero with no failed
+check printed; it did not happen again in five reruns, and I could not find
+why.
 
 ---
 

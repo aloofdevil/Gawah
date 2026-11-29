@@ -9,3 +9,5 @@ backend/data/
 
 # self-signed certs for `npm run phone` — never committed, never shared
 frontend/.cert/
+# non-mock bundle chrome:check builds when GAWAH_API_BASE is set
+frontend/.dist-live/

@@ -43,7 +43,7 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
 | `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
 | `npm run smoke` | The app completes a whole deal, ten ways |
-| `npm run chrome:check` | The same app in **real Chrome**, and what this device's voices actually are |
+| `npm run chrome:check` | The plan's **Part 4 script in real Chrome**, at phone width, and what this device's voices actually are |
 | `npm run phone` | Serves the build to a phone over LAN HTTPS, or over USB with no certificate |
 
 `npm run smoke` mounts the real app in jsdom and walks a full deal — setup, both
@@ -79,8 +79,31 @@ microphone** — which is what `/check` is for.
 ## In real Chrome, not jsdom
 
 ```bash
-npm run build && npm run chrome:check
+npm run build && npm run chrome:check                                   # on mocks
+GAWAH_API_BASE=http://127.0.0.1:8000/api npm run chrome:check           # against a real backend
 ```
+
+With `GAWAH_API_BASE` it builds a non-mock bundle into `.dist-live/`
+(gitignored) and proxies `/api` to that backend through its own origin, so the
+whole run below happens against the real server.
+
+It runs the plan's Part 4 script, typed, at a phone's width (360 px):
+
+1. Suresh (hi) and Raju (kn) consent; Suresh says sentence #1; the hours, food
+   and late-payment questions are answered
+2. readback to Suresh in Hindi — *spoken*, checked against what Chrome is
+   really handed
+3. Raju says ಇಲ್ಲ and corrects it to `ಇಲ್ಲ, 900 ರೂಪಾಯಿ`, asked and heard in
+   Kannada; the corrected deal goes back to both of them
+4. seal; QR; the WhatsApp message carries 900
+5. the receipt really downloads; the untouched file verifies ✅; with the rate
+   edited to 800, `/verify` shows ❌ naming rate, 800 against 900
+6. step 7: no speech recognition at all (Firefox's case — there is no Firefox
+   here, so it is removed from real Chrome before the app loads) and the
+   microphone refused, in a second browser started with
+   `--deny-permission-prompts`: the person is told, and typing carries on
+7. every screen above: nothing scrolls sideways, and every tap target is at
+   least 44 px tall
 
 Everything above runs in jsdom with a fake recogniser and a made-up voice list.
 jsdom is not Chrome, and a made-up voice list cannot tell you whether this

@@ -66,7 +66,7 @@ function installDom() {
  * start, Hindi arrives late, and Kannada never comes — which is the exact shape
  * of the laptop this was written on.
  */
-function installSpeech(window, { stagedVoices = false, englishOnly = false, stuckPage = false } = {}) {
+function installSpeech(window, { stagedVoices = false, englishOnly = false, stuckPage = false, speakMs = 0 } = {}) {
   let active = null;
   const heardIn = [];
 
@@ -138,7 +138,7 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
     getVoices: () => voices,
     speak: (utterance) => {
       spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null, via: "page" });
-      window.setTimeout(() => utterance.onend?.(), 0);
+      window.setTimeout(() => utterance.onend?.(), speakMs);
     },
     cancel: () => {},
     addEventListener: (name, fn) => {
@@ -301,7 +301,9 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
   console.log(`\n— ${label}`);
 
   const window = installDom();
-  const speech = voice ? installSpeech(window) : removeSpeech(window);
+  // A real voice takes time to read a question; so does this one, so what the
+  // screen says *while* it is being read can be checked.
+  const speech = voice ? installSpeech(window, { speakMs: 700 }) : removeSpeech(window);
   const { App, React, ReactDOM, cleanup } = await loadApp({ useMock, apiBase });
 
   let failures = 0;
@@ -401,6 +403,12 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
   await press("Start the deal");
 
   expect("consent asks Suresh first", text().includes("Suresh"));
+  if (voice) {
+    expect(
+      "while the question is being read aloud, the screen does not claim there is no voice",
+      speech.spoken.length > 0 && !text().includes("No voice for this language"),
+    );
+  }
   await say("haan");
   expect("consent moves to Raju", text().includes("Raju"));
 

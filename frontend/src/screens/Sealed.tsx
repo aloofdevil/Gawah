@@ -121,7 +121,7 @@ export default function Sealed({ deal, onRestart }: Props) {
         <button
           type="button"
           onClick={onRestart}
-          className="w-full py-2 text-center text-base text-stone-500 underline"
+          className="min-h-11 w-full py-2 text-center text-base text-stone-500 underline"
         >
           Start another deal
         </button>
