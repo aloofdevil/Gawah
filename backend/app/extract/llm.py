@@ -8,6 +8,9 @@ utterance, so a flaky key degrades to keyless mode instead of failing a request.
 
 P2's base.run_extraction re-applies the merge policy on whatever this returns, so
 the LLM cannot overwrite a filled term outside a correction.
+
+Construction keeps its hand-written prompt; every other scenario gets a schema built
+from its field specs (app/scenarios.py), so a new scenario needs no prompt work.
 """
 
 from __future__ import annotations
@@ -19,17 +22,16 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Optional
 
-from app import config
+from app import config, i18n, scenarios
 from app.extract.rules import RuleExtractor, merge_terms
-from app.models import TERM_FIELDS, Terms
+from app.models import Terms, TermsBase
 
 log = logging.getLogger(__name__)
 
 _RULES = RuleExtractor()
 _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="gemini")
 
-_INT_FIELDS = {"rate", "work_hours", "late_penalty_per_day"}
-_BOOL_FIELDS = {"food_included"}
+_INT_KINDS = {"money", "count", "hours"}
 
 _SCHEMA = """{
   "rate": integer rupees (e.g. "aath sau" = 800) or null,
@@ -43,7 +45,7 @@ _SCHEMA = """{
 }"""
 
 _PROMPT = """You extract the terms of a daily-wage work agreement from one spoken utterance.
-The speaker may use Hindi, Kannada, English or a mix (Hinglish), in any script.
+The speaker may use any Indian language, English, or a mix (Hinglish), in any script.
 "kal" means tomorrow. "roz"/"din"/"ದಿನ" means per day.
 
 Return ONLY a JSON object with exactly these keys:
@@ -61,24 +63,31 @@ Utterance (language hint: {lang}, mode: {mode}):
 <<<{transcript}>>>"""
 
 
+def _kind(field: str) -> str:
+    spec = scenarios.FIELDS.get(field)
+    return spec.kind if spec else ""
+
+
 def _coerce(field: str, value: Any) -> Any:
     """Models sometimes answer "800" or 800.0; Terms is strict, so normalise the obvious cases."""
     if value is None:
         return None
-    if field in _INT_FIELDS:
+    if _kind(field) in _INT_KINDS:
         if isinstance(value, bool):
             return None
         if isinstance(value, float) and value.is_integer():
             return int(value)
         if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*", value):
             return int(value)
-    if field in _BOOL_FIELDS and isinstance(value, str):
+    if _kind(field) == "bool" and isinstance(value, str):
         return {"true": True, "false": False}.get(value.strip().lower())
     return value
 
 
-def parse_response(text: str, expected_field: Optional[str]) -> dict[str, Any]:
-    """Model JSON -> {field: value} of valid, heard terms only. Raises ValueError if unusable."""
+def parse_response(text: str, expected_field: Optional[str],
+                   model: type[TermsBase] = Terms, allowed: Optional[tuple[str, ...]] = None) -> dict[str, Any]:
+    """Model JSON -> {field: value} of valid, heard terms only. Raises ValueError if unusable.
+    `allowed`: the fields the question just asked covers (default: `expected_field`)."""
     text = (text or "").strip()
     # Tolerate a ```json fence even in JSON mode.
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.S)
@@ -86,14 +95,15 @@ def parse_response(text: str, expected_field: Optional[str]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("model did not return a JSON object")
     heard: dict[str, Any] = {}
-    for field in TERM_FIELDS:
-        if expected_field and field != expected_field:
+    allowed = allowed or ((expected_field,) if expected_field else None)
+    for field in model.model_fields:
+        if allowed and field not in allowed:
             continue
         value = _coerce(field, data.get(field))
         if value is None:
             continue
         try:
-            Terms(**{field: value})
+            model(**{field: value})
         except ValueError:
             continue  # one bad value never discards the rest
         heard[field] = value
@@ -123,16 +133,14 @@ class LLMExtractor:
         return response.text or ""
 
     def extract(self, transcript: str, lang: str, mode: str,
-                expected_field: Optional[str], terms: Terms) -> Terms:
-        focus = (f"- The app just asked only about \"{expected_field}\". Fill only that key.\n"
-                 if expected_field else "")
-        prompt = _PROMPT.format(schema=_SCHEMA, focus=focus, lang=lang, mode=mode,
-                                terms=json.dumps(terms.model_dump(), ensure_ascii=False),
-                                transcript=transcript.replace(">>>", ""))
+                expected_field: Optional[str], terms: TermsBase) -> TermsBase:
+        scenario = scenarios.for_terms(terms)
+        allowed = scenario.group_for(expected_field, terms.missing()) if expected_field else None
+        prompt = build_prompt(scenario, transcript, lang, mode, allowed, terms)
         try:
             # Hard wall-clock cap on top of the SDK timeout: a hung call must not hold the request.
             text = _POOL.submit(self._ask, prompt).result(timeout=config.GEMINI_TIMEOUT_S)
-            heard = parse_response(text, expected_field)
+            heard = parse_response(text, expected_field, type(terms), allowed)
         except FutureTimeout:
             log.warning("gemini timed out; using rules")
             return _RULES.extract(transcript, lang, mode, expected_field, terms)
@@ -140,6 +148,43 @@ class LLMExtractor:
             log.warning("gemini failed (%s); using rules", type(exc).__name__)
             return _RULES.extract(transcript, lang, mode, expected_field, terms)
         return merge_terms(terms, heard, mode)
+
+
+def _spec_schema(spec: scenarios.FieldSpec) -> str:
+    kind, label = spec.kind, i18n.text("en", "fields", spec.id, "label")
+    days = '"today" | "tomorrow" | "monday" | ... | "sunday"'
+    shape = {
+        "money": f"integer rupees ({spec.min} or more)",
+        "count": f"integer {spec.min}-{spec.max}",
+        "hours": f"integer hours {spec.min}-{spec.max}",
+        "bool": "true | false",
+        "day": days,
+        "unit": '"day" | "week" | "month"',
+        "schedule": '"daily" | "monthly" | "weekly_monday" | ... | "weekly_sunday"',
+        "choice": " | ".join(f'"{o}"' for o in spec.options),
+    }[kind]
+    zero = ", 0 if they say there is none" if spec.zero_ok else ""
+    return f'  "{spec.id}": {shape}{zero}, or null   // {label}'
+
+
+def build_prompt(scenario: scenarios.Scenario, transcript: str, lang: str, mode: str,
+                 allowed: Optional[tuple[str, ...]], terms: TermsBase) -> str:
+    if allowed:
+        keys = ", ".join(f'"{f}"' for f in allowed)
+        focus = f"- The app just asked only about {keys}. Fill only {'that key' if len(allowed) == 1 else 'those keys'}.\n"
+    else:
+        focus = ""
+    if scenario.id == "wage":
+        schema, intro = _SCHEMA, _PROMPT
+    else:
+        schema = "{\n" + "\n".join(_spec_schema(s) for s in scenario.specs) + "\n}"
+        name = i18n.text("en", "scenarios", scenario.id, "desc")
+        intro = _PROMPT.replace("the terms of a daily-wage work agreement",
+                                f"the terms of an agreement ({name})").replace(
+            '"kal" means tomorrow. "roz"/"din"/"ದಿನ" means per day.', '"kal" means tomorrow.')
+    return intro.format(schema=schema, focus=focus, lang=lang, mode=mode,
+                        terms=json.dumps(terms.model_dump(), ensure_ascii=False),
+                        transcript=transcript.replace(">>>", ""))
 
 
 _cached: dict[tuple[str, str], LLMExtractor] = {}

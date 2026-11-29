@@ -1,19 +1,25 @@
-"""Deal data model — mirrors contract Part 2.4 exactly.
+"""Deal data model — mirrors contract Part 2.4, generalised to scenarios.
 
 `None` on any term always and only means "not said yet".
+
+`deal_type` names the scenario (app/scenarios.py). Each scenario has its own Terms
+model; "wage" (construction) uses the original `Terms` below unchanged, so the
+contract fixtures and earlier receipts keep validating and hashing the same.
 """
 
 from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from typing import Literal, Optional, get_args
+from typing import Any, ClassVar, Literal, Optional, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, SerializeAsAny, ValidationInfo, field_validator, model_validator,
+)
 
-Lang = Literal["hi", "kn", "en"]
+# Keep in step with app/i18n.LANGUAGES (tests/test_i18n.py checks).
+Lang = Literal["hi", "kn", "en", "ta", "te", "ml", "mr", "bn", "gu", "pa", "ur"]
 PartyKey = Literal["a", "b"]
-Role = Literal["employer", "worker"]
 Status = Literal["drafting", "confirming", "sealed"]
 Mode = Literal["initial", "answer", "correction"]
 
@@ -71,7 +77,15 @@ def clean_name(value: str) -> str:
 class Party(_Model):
     name: str
     lang: Lang
-    role: Role
+    role: str  # one of the scenario's two roles; checked on Deal
+
+    @field_validator("role")
+    @classmethod
+    def _known_role(cls, v: str) -> str:
+        from app.scenarios import ROLES  # scenarios imports this module
+        if v not in ROLES:
+            raise ValueError(f"unknown role: {v}")
+        return v
 
     @field_validator("name")
     @classmethod
@@ -79,7 +93,21 @@ class Party(_Model):
         return clean_name(v)
 
 
-class Terms(_Model):
+class TermsBase(_Model):
+    """Every scenario's Terms model derives from this. Field order = question order."""
+
+    scenario_id: ClassVar[str] = ""
+
+    def missing(self) -> list[str]:
+        """Fields not said yet, in question order."""
+        return [f for f in type(self).model_fields if getattr(self, f) is None]
+
+
+class Terms(TermsBase):
+    """The construction ("wage") terms, exactly as in contract 2.4."""
+
+    scenario_id: ClassVar[str] = "wage"
+
     # strict ints/bools: no silent "true" -> True or True -> 1 coercion.
     rate: Optional[int] = Field(default=None, ge=1, le=1_000_000, strict=True)
     unit: Optional[Unit] = None
@@ -88,10 +116,6 @@ class Terms(_Model):
     food_included: Optional[bool] = Field(default=None, strict=True)
     late_penalty_per_day: Optional[int] = Field(default=None, ge=0, le=1_000_000, strict=True)
     start_date: Optional[StartDate] = None
-
-    def missing(self) -> list[str]:
-        """Fields not said yet, in question order."""
-        return [f for f in TERM_FIELDS if getattr(self, f) is None]
 
 
 class YesNoPair(_Model):
@@ -109,8 +133,16 @@ class Transcript(_Model):
     text: str = Field(max_length=MAX_TRANSCRIPT_LEN)
     lang: Lang
     mode: Mode
-    field: Optional[TermField] = None
+    field: Optional[str] = None
     at: str
+
+    @field_validator("field")
+    @classmethod
+    def _known_field(cls, v: Optional[str]) -> Optional[str]:
+        from app.scenarios import FIELDS
+        if v is not None and v not in FIELDS:
+            raise ValueError(f"unknown term: {v}")
+        return v
 
 
 class Seal(_Model):
@@ -120,13 +152,44 @@ class Seal(_Model):
 
 class Deal(_Model):
     id: str = Field(pattern=DEAL_ID_RE.pattern)
-    deal_type: Literal["wage"] = "wage"
+    deal_type: str = "wage"
     status: Status = "drafting"
     parties: Parties
-    terms: Terms = Field(default_factory=Terms)
+    # The runtime class is the scenario's Terms model; SerializeAsAny dumps its fields.
+    terms: SerializeAsAny[TermsBase] = Field(default_factory=dict, validate_default=True)
     consent: YesNoPair = Field(default_factory=YesNoPair)
     confirmations: YesNoPair = Field(default_factory=YesNoPair)
     transcripts: list[Transcript] = Field(default_factory=list)
     audio_hashes: list[str] = Field(default_factory=list)
     seal: Optional[Seal] = None
     created_at: str = Field(default_factory=now_iso)
+
+    @field_validator("deal_type")
+    @classmethod
+    def _known_scenario(cls, v: str) -> str:
+        from app.scenarios import SCENARIOS
+        if v not in SCENARIOS:
+            raise ValueError(f"unknown deal_type: {v}")
+        return v
+
+    @field_validator("terms", mode="before")
+    @classmethod
+    def _scenario_terms(cls, v: Any, info: ValidationInfo) -> TermsBase:
+        from app.scenarios import get
+        deal_type = info.data.get("deal_type")
+        if deal_type is None:
+            raise ValueError("terms need a valid deal_type")
+        model = get(deal_type).terms_model
+        if isinstance(v, model):
+            return v
+        if isinstance(v, BaseModel):
+            v = v.model_dump()
+        return model.model_validate(v)
+
+    @model_validator(mode="after")
+    def _roles_match_scenario(self) -> "Deal":
+        from app.scenarios import get
+        want = get(self.deal_type).roles
+        if (self.parties.a.role, self.parties.b.role) != want:
+            raise ValueError(f"a {self.deal_type} deal is between {want[0]} and {want[1]}")
+        return self

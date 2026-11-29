@@ -1,4 +1,5 @@
-"""Sarvam AI speech-to-text and text-to-speech for hi / kn / en (P3 Sat 3-5).
+"""Sarvam AI speech-to-text and text-to-speech (P3 Sat 3-5), for every language Sarvam
+supports (app/i18n: `sarvam=True`; Urdu is not one of them).
 
 Optional upgrade over browser speech: used only when SARVAM_API_KEY is set.
   * no key            -> VoiceError(400, "key not set")
@@ -39,10 +40,10 @@ def _key() -> str:
 
 
 def _locale(lang: str) -> str:
-    try:
-        return config.LANG_LOCALE[lang]
-    except KeyError:
-        raise VoiceError(400, f"unsupported language: {lang}") from None
+    if lang not in config.SARVAM_LANGS or lang not in config.LANG_LOCALE:
+        # The browser then speaks or listens instead (the frontend falls back on any error).
+        raise VoiceError(400, f"unsupported language: {lang}")
+    return config.LANG_LOCALE[lang]
 
 
 def _upstream_message(response: httpx.Response) -> str:

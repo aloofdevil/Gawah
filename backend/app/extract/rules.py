@@ -1,4 +1,13 @@
-"""Keyless, rule-based term extractor for hi / kn / en.
+"""Keyless, rule-based term extractor, for every language in app/i18n.
+
+hi / kn / en word lists live here (they were tuned against real speech); the other
+languages' words come from their packs (`words` in app/i18n/<lang>.py) and are merged
+into the same lexicons at import.
+
+Construction ("wage") keeps its original, heavily tested parser (`parse_terms`). Every
+other scenario is parsed by term *kind* (`parse_scenario`): numbers next to the words
+that name a term ("3 nights", "advance 500"), yes/no near a term's word, fixed options,
+days. Whatever is not clearly heard stays None and becomes a question.
 
 Real speech arrives in three scripts: Chrome hi-IN STT returns Devanagari, kn-IN returns
 Kannada script, and typed input is often romanized Hinglish. Every word list therefore
@@ -19,20 +28,41 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from app.models import MAX_TRANSCRIPT_LEN, TERM_FIELDS, WEEKDAYS, Terms
+from app import i18n
+from app.models import MAX_TRANSCRIPT_LEN, TERM_FIELDS, WEEKDAYS, Terms, TermsBase
 
 # --------------------------------------------------------------------------- normalize
 
-_DIGITS = str.maketrans("०१२३४५६७८९೦೧೨೩೪೫೬೭೮೯", "01234567890123456789")
-_NUKTA = "़"
+# Native digits of every supported script -> ASCII. Chrome writes numbers in the
+# speaker's own script surprisingly often ("२००", "೮೦೦", "৮০০").
+_DIGIT_SETS = (
+    "०१२३४५६७८९",  # Devanagari (hi, mr)
+    "೦೧೨೩೪೫೬೭೮೯",  # Kannada
+    "௦௧௨௩௪௫௬௭௮௯",  # Tamil
+    "౦౧౨౩౪౫౬౭౮౯",  # Telugu
+    "൦൧൨൩൪൫൬൭൮൯",  # Malayalam
+    "০১২৩৪৫৬৭৮৯",  # Bengali
+    "૦૧૨૩૪૫૬૭૮૯",  # Gujarati
+    "੦੧੨੩੪੫੬੭੮੯",  # Gurmukhi (pa)
+    "۰۱۲۳۴۵۶۷۸۹",  # Extended Arabic-Indic (ur)
+    "٠١٢٣٤٥٦٧٨٩",  # Arabic-Indic
+)
+_DIGITS = str.maketrans("".join(_DIGIT_SETS), "0123456789" * len(_DIGIT_SETS))
+# Nuktas (Devanagari, Bengali, Gurmukhi, Gujarati): ज़/ज, ਸ਼/ਸ are spelled both ways.
+_NUKTAS = dict.fromkeys(map(ord, "\u093c\u09bc\u0a3c\u0abc"))
 _CHANDRABINDU, _ANUSVARA = "ँ", "ं"
+# Urdu: unify Arabic letter forms and drop vowel marks, which speech-to-text adds unevenly.
+_URDU = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ه": "ہ", "ة": "ہ", "ۀ": "ہ", "أ": "ا", "إ": "ا"})
+_URDU_MARKS = re.compile("[\u064b-\u065f\u0670]")
+_JOINERS = dict.fromkeys(map(ord, "\u200c\u200d"))  # ZWNJ/ZWJ: spelling, not word breaks
 
 
 def normalize(text: str) -> list[str]:
     """Lower-case, unify digits and spelling variants, return tokens."""
     t = unicodedata.normalize("NFC", text or "")[:MAX_TRANSCRIPT_LEN]
-    t = unicodedata.normalize("NFD", t).replace(_NUKTA, "")  # ज़ -> ज, ड़ -> ड
-    t = unicodedata.normalize("NFC", t).lower().translate(_DIGITS)
+    t = unicodedata.normalize("NFD", t).translate(_NUKTAS)  # ज़ -> ज, ड़ -> ड
+    t = unicodedata.normalize("NFC", t).lower().translate(_DIGITS).translate(_JOINERS)
+    t = _URDU_MARKS.sub("", t.translate(_URDU))
     t = t.replace(_CHANDRABINDU, _ANUSVARA)  # हाँ -> हां
     t = re.sub(r"(?<=\d)[,_](?=\d{3})", "", t)  # 1,000 -> 1000
     t = t.replace("₹", " ₹ ")
@@ -59,6 +89,12 @@ class Lexicon:
 
     def __contains__(self, token: str) -> bool:
         return token in self.exact or (bool(self.stems) and token.startswith(self.stems))
+
+    def extend(self, words: Iterable[str]) -> "Lexicon":
+        more = Lexicon(words)
+        self.exact |= more.exact
+        self.stems = tuple(dict.fromkeys(self.stems + more.stems))
+        return self
 
 
 # --------------------------------------------------------------------------- word lists
@@ -181,22 +217,27 @@ NO = Lexicon([
     "ತಪ್ಪು*", "illa", "illaa", "beda", "thappu", "tappu",
 ])
 _KANNADA_NEG_SUFFIX = ("ಲ್ಲ", "ಲ್ಲಾ")  # ಕೊಡಲ್ಲ, ಒಪ್ಪಲ್ಲ, ಕೊಡೋದಿಲ್ಲ = "won't / don't"
-_KANNADA_FROM_SUFFIX = ("ದಿಂದ", "ಇಂದ", "ನಿಂದ")
+_NEG_SUFFIXES: list[str] = list(_KANNADA_NEG_SUFFIX)  # + packs' words.neg_suffix
+_NOT_NEGATIVE = ("ಎಲ್ಲ", "എല്ല")  # "all" in Kannada / Malayalam
+_FROM_SUFFIXES: list[str] = ["ದಿಂದ", "ಇಂದ", "ನಿಂದ"]  # + packs' words.from_suffix
+# Words that are "yes" in one language only (Marathi हो is Hindi "be"): {lang: Lexicon}.
+YES_ONLY_IN: dict[str, Lexicon] = {}
 
 
 def is_no_token(tok: str) -> bool:
     if tok in NO:
         return True
-    # Kannada negative verb forms end in -ಲ್ಲ (but ಎಲ್ಲ "all" is not a no).
-    return len(tok) > 3 and tok.endswith(_KANNADA_NEG_SUFFIX) and not tok.startswith("ಎಲ್ಲ")
+    # Negative verb forms end in -ಲ್ಲ / -ല്ല (but ಎಲ್ಲ / എല്ലാ "all" is not a no).
+    return len(tok) > 3 and tok.endswith(tuple(_NEG_SUFFIXES)) and not tok.startswith(_NOT_NEGATIVE)
 
 
 def has_no(tokens: list[str]) -> bool:
     return any(is_no_token(t) for t in tokens)
 
 
-def has_yes(tokens: list[str]) -> bool:
-    return any(t in YES for t in tokens)
+def has_yes(tokens: list[str], lang: Optional[str] = None) -> bool:
+    only_here = YES_ONLY_IN.get(lang or "")
+    return any(t in YES or (only_here is not None and t in only_here) for t in tokens)
 
 
 # --------------------------------------------------------------------------- numbers
@@ -227,8 +268,9 @@ def _is_multiplier(tok: str) -> Optional[int]:
     return None
 
 
-def find_numbers(tokens: list[str]) -> list[NumSpan]:
-    """Group number tokens into values: 'aath sau' -> 800, 'ek hazaar' -> 1000, 'dedh sau' -> 150."""
+def find_numbers(tokens: list[str], keep_weak: bool = False) -> list[NumSpan]:
+    """Group number tokens into values: 'aath sau' -> 800, 'ek hazaar' -> 1000, 'dedh sau' -> 150.
+    `keep_weak` keeps a lone "do"/"one" (an answer to "how many?" is just a number)."""
     spans: list[NumSpan] = []
     i, n = 0, len(tokens)
     while i < n:
@@ -256,10 +298,12 @@ def find_numbers(tokens: list[str]) -> list[NumSpan]:
             else:
                 break
             i += 1
-        value = int(round(total + current))
-        if value > 0:
+        exact = total + current
+        value = int(round(exact))
+        # "dedh" alone is 1.5: never round it into a term ("dedh sau" = 150 is whole).
+        if value > 0 and abs(exact - value) < 1e-9:
             spans.append(NumSpan(value, start, i))
-    return [s for s in spans if not _is_weak_alone(s, tokens)]
+    return spans if keep_weak else [s for s in spans if not _is_weak_alone(s, tokens)]
 
 
 def _is_weak_alone(span: NumSpan, tokens: list[str]) -> bool:
@@ -381,7 +425,7 @@ def _find_pay_schedule(tokens, loose: bool, spans=()) -> Optional[str]:
         prv = tokens[i - 1] if i > 0 else ""
         window = tokens[i + 1:i + 4]
         starts = (any(t in FROM_MARKER for t in tokens[i + 1:i + 2]) or prv in ("from", "starting")
-                  or tok.endswith(_KANNADA_FROM_SUFFIX))
+                  or tok.endswith(tuple(_FROM_SUFFIXES)))
         every_week = _unit_of(prv) == "week"  # "har hafte shanivaar ko"
         if prv in EVERY or every_week or any(t in PAY_WORDS for t in window) or (loose and not starts):
             return f"weekly_{day}"
@@ -410,7 +454,7 @@ def _find_start(tokens, loose: bool) -> Optional[str]:
             continue
         prv = tokens[i - 1] if i > 0 else ""
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
-        if loose or nxt in FROM_MARKER or prv in ("from", "starting") or tok.endswith(_KANNADA_FROM_SUFFIX):
+        if loose or nxt in FROM_MARKER or prv in ("from", "starting") or tok.endswith(tuple(_FROM_SUFFIXES)):
             return day
     return None
 
@@ -434,13 +478,13 @@ def _find_hours(tokens, spans, loose: bool) -> Optional[int]:
     return None
 
 
-def _find_food(tokens, loose: bool) -> Optional[bool]:
+def _find_food(tokens, loose: bool, lang: Optional[str] = None) -> Optional[bool]:
     mentions_food = any(t in FOOD for t in tokens)
     if not mentions_food and not loose:
         return None
     if has_no(tokens):
         return False
-    if any(t in FOOD_POSITIVE for t in tokens) or has_yes(tokens):
+    if any(t in FOOD_POSITIVE for t in tokens) or has_yes(tokens, lang):
         return True
     return None  # "khana khud lana hoga" etc. — not a clear yes; ask again
 
@@ -453,7 +497,8 @@ def _find_late(tokens, spans, loose: bool) -> Optional[int]:
         cands = [s for s in spans if s.tag != "hours"]
         if cands:
             return (cands[-1] if has_no(tokens) else cands[0]).value
-        if has_no(tokens) or any(t in ZERO_WORDS for t in tokens):
+        # A spoken zero arrives as the digit "0", which find_numbers never makes a span of.
+        if has_no(tokens) or any(t in ZERO_WORDS or (t.isdigit() and int(t) == 0) for t in tokens):
             return 0
         return None
     # initial/correction: "late ka koi jurmana nahi" -> 0
@@ -462,16 +507,23 @@ def _find_late(tokens, spans, loose: bool) -> Optional[int]:
     return None
 
 
-def parse_terms(text: str, expected_field: Optional[str] = None) -> dict:
-    """Return only the fields actually heard, as {field: value}."""
+def parse_terms(text: str, expected_field: Optional[str] = None,
+                fields: Optional[list[str]] = None) -> dict:
+    """Construction terms actually heard, as {field: value}.
+
+    `expected_field` (answering one question) parses only that field, loosely. `fields`
+    narrows a free sentence to some construction fields (other scenarios reuse them)."""
     tokens = normalize(text)
     if not tokens:
         return {}
+    if expected_field in TERM_FIELDS:
+        return _parse_wage(tokens, [expected_field], loose=True)
+    return _parse_wage(tokens, list(fields or TERM_FIELDS), loose=False)
+
+
+def _parse_wage(tokens: list[str], fields: list[str], loose: bool, lang: Optional[str] = None) -> dict:
     spans = find_numbers(tokens)
     _tag_spans(tokens, spans)
-
-    fields = [expected_field] if expected_field in TERM_FIELDS else list(TERM_FIELDS)
-    loose = expected_field in TERM_FIELDS  # answering one question: bare "8" / "haan" count
     heard: dict = {}
     rate_span = _find_rate(tokens, spans, loose) if ("rate" in fields or "unit" in fields) else None
 
@@ -485,29 +537,31 @@ def parse_terms(text: str, expected_field: Optional[str] = None) -> dict:
         elif field == "work_hours":
             value = _find_hours(tokens, spans, loose)
         elif field == "food_included":
-            value = _find_food(tokens, loose)
+            value = _find_food(tokens, loose, lang)
         elif field == "late_penalty_per_day":
             value = _find_late(tokens, spans, loose)
-        else:  # start_date
+        elif field == "start_date":
             value = _find_start(tokens, loose)
+        else:
+            continue
         if value is not None:
             heard[field] = value
     return _valid_only(heard)
 
 
-def _valid_only(heard: dict) -> dict:
-    """Drop anything Terms would reject (e.g. rate 0, hours 30)."""
+def _valid_only(heard: dict, model: type[TermsBase] = Terms) -> dict:
+    """Drop anything the Terms model would reject (e.g. rate 0, hours 30)."""
     ok = {}
     for field, value in heard.items():
         try:
-            Terms(**{field: value})
+            model(**{field: value})
         except ValueError:
             continue
         ok[field] = value
     return ok
 
 
-def merge_terms(current: Terms, heard: dict, mode: str) -> Terms:
+def merge_terms(current: TermsBase, heard: dict, mode: str) -> TermsBase:
     """initial/answer fill only empty fields; correction overwrites."""
     data = current.model_dump()
     for field, value in heard.items():
@@ -515,16 +569,344 @@ def merge_terms(current: Terms, heard: dict, mode: str) -> Terms:
             continue
         if mode == "correction" or data[field] is None:
             data[field] = value
-    return Terms(**data)
+    return type(current)(**data)
+
+
+# --------------------------------------------------------------------------- other scenarios
+#
+# Fields are parsed by kind. In a free sentence (initial / correction):
+#   1. numbers are claimed by the term whose cue word sits next to them ("3 nights",
+#      "advance 500"), nearest first, a number before its noun winning a tie;
+#   2. yes/no terms take the polarity word nearest their cue ("breakfast included");
+#   3. options and weekly days off need their cue nearby ("buyer pays transport");
+#   4. a day ("tomorrow", "on Friday") goes to the scenario's one day term;
+#   5. what is left of the rupee figures goes to the scenario's main amount;
+#   6. terms shared with construction (hours, start day, wage, ...) use its parser on
+#      what is left, with every word already claimed masked out.
+# Answering one question, the answer is read loosely for that one term.
+
+_CUE_BEFORE, _CUE_AFTER = 3, 4  # how far a number may sit from its cue, in tokens
+_POLARITY_BEFORE, _POLARITY_AFTER = 3, 5
+_MASK = "·"
+
+CUES: dict[str, Lexicon] = {}
+OPTIONS: dict[str, Lexicon] = {}
+POSITIVE = Lexicon([])  # "will give", "included" ... filled in _merge_packs()
+
+
+def _numeric(spec) -> bool:
+    return spec.kind in ("money", "count", "hours")
+
+
+def _money_adjacent(tokens: list[str], span: NumSpan) -> bool:
+    """A rupee word right next to the number: "2200 रुपये", "₹ 800". Only immediate
+    neighbours count (in "2200 रुपये क्विंटल, 40 क्विंटल" the 40 is not money), and a rupee
+    word already following a number belongs to that one ("1500 ರೂಪಾಯಿ, 3 ರಾತ್ರಿ")."""
+    if span.end < len(tokens) and tokens[span.end] in MONEY:
+        return True
+    before = span.start - 1
+    return (before >= 0 and tokens[before] in MONEY
+            and not (before >= 1 and _number_value(tokens[before - 1]) is not None))
+
+
+def _is_word_one(tokens: list[str], span: NumSpan) -> bool:
+    """'ek raat', 'one night', 'ಒಂದು ರಾತ್ರಿಗೆ' usually mean "per night", not a count."""
+    return span.value == 1 and span.end - span.start == 1 and not tokens[span.start].isdigit()
+
+
+def _fits(spec, tokens: list[str], span: NumSpan) -> bool:
+    if not (spec.min <= span.value <= spec.max):
+        return False
+    if spec.kind == "hours":
+        return span.tag == "hours"
+    if spec.kind == "count":
+        return span.tag != "hours" and not _money_adjacent(tokens, span)
+    return span.tag != "hours"
+
+
+def _zero_said(tokens: list[str]) -> bool:
+    return (any(t.isdigit() and int(t) == 0 for t in tokens) or has_no(tokens)
+            or any(t in ZERO_WORDS for t in tokens))
+
+
+def _polarity(tok: str, lang: Optional[str]) -> Optional[bool]:
+    if is_no_token(tok):
+        return False
+    if tok in YES or tok in POSITIVE or tok in FOOD_POSITIVE or (lang in YES_ONLY_IN and tok in YES_ONLY_IN[lang]):
+        return True
+    return None
+
+
+def _weekday_options(spec) -> bool:
+    return spec.kind == "choice" and "monday" in spec.options
+
+
+def _loose_value(spec, tokens: list[str], lang: Optional[str]):
+    """One answer to one question about a non-construction term."""
+    kind = spec.kind
+    if _numeric(spec):
+        spans = find_numbers(tokens, keep_weak=True)
+        _tag_spans(tokens, spans)
+        cands = [s for s in spans if spec.min <= s.value <= spec.max]
+        if kind == "hours":
+            cands.sort(key=lambda s: s.tag != "hours")  # "2 ghante" before a stray number
+        elif kind == "count":
+            cands = [s for s in cands if s.tag != "hours"]
+        if has_no(tokens):
+            cands = cands[::-1]  # "nahi, 3" -> the last number is the one meant
+        if cands:
+            return cands[0].value
+        return 0 if spec.zero_ok and _zero_said(tokens) else None
+    if kind == "bool":
+        if has_no(tokens):
+            return False
+        if has_yes(tokens, lang) or any(t in POSITIVE or t in FOOD_POSITIVE for t in tokens):
+            return True
+        return None
+    if kind == "choice":
+        if _weekday_options(spec):
+            days = {d for t in tokens if (d := _weekday_of(t))}
+            if len(days) == 1:
+                return days.pop()
+            return "none" if not days and _zero_said(tokens) else None
+        matched = {opt for opt in spec.options for t in tokens if t in OPTIONS.get(opt, ())}
+        return matched.pop() if len(matched) == 1 else None
+    if kind == "day":
+        return _find_start(tokens, loose=True)
+    if kind == "unit":
+        return _find_unit(tokens, None, loose=True)
+    if kind == "schedule":
+        return _find_pay_schedule(tokens, loose=True)
+    return None
+
+
+def _strict_values(specs, tokens: list[str], lang: Optional[str]) -> tuple[dict, set[int]]:
+    """Free-sentence parsing of non-construction terms. Returns (heard, claimed token indexes)."""
+    spans = find_numbers(tokens, keep_weak=True)
+    _tag_spans(tokens, spans)
+    weak = {id(s) for s in spans if _is_weak_alone(s, tokens)}
+    heard: dict = {}
+    used: set[int] = set()  # token indexes already claimed
+    taken: set[int] = set()  # id() of claimed spans
+
+    def cue_at(field: str) -> list[int]:
+        lex = CUES.get(field)
+        return [i for i, t in enumerate(tokens) if lex is not None and t in lex and i not in used]
+
+    # Which terms' cue words sit nearest each number: "3500 ka bhada, advance kuch nahi"
+    # gives 3500 to the fare (its cue is 2 words away), not to the advance (3 away).
+    # Only terms that could take the number compete for it ("1500 रुपये रात" is no count of nights).
+    cue_hits = [(i, spec) for spec in specs if _numeric(spec) for i in cue_at(spec.id)]
+
+    def gap(s: NumSpan, ci: int) -> Optional[int]:
+        if s.end <= ci and ci - s.end + 1 <= _CUE_BEFORE:
+            return ci - s.end + 1
+        if s.start > ci and s.start - ci <= _CUE_AFTER:
+            return s.start - ci
+        return None
+
+    owners: dict[int, set[str]] = {}
+    for s in spans:
+        dists = [(d, sp.id) for ci, sp in cue_hits
+                 if (d := gap(s, ci)) is not None and _fits(sp, tokens, s)]
+        if dists:
+            nearest = min(d for d, _ in dists)
+            owners[id(s)] = {f for d, f in dists if d == nearest}
+
+    def claim(span: NumSpan, cue: Optional[int] = None) -> None:
+        taken.add(id(span))
+        used.update(range(span.start, span.end))
+        if cue is not None:
+            used.add(cue)
+
+    # 1. numbers next to their term's cue word
+    for spec in specs:
+        if not _numeric(spec) or spec.primary:
+            continue
+        cues = cue_at(spec.id)
+        best = None
+        for ci in cues:
+            for s in spans:
+                if id(s) in taken or not _fits(spec, tokens, s):
+                    continue
+                live = owners.get(id(s), set()) - set(heard)
+                if live and spec.id not in live:
+                    continue  # another, still unanswered term's cue is nearer
+                d = gap(s, ci)
+                if d is None or (id(s) in weak and d != 1):
+                    continue  # "do" (two / give) counts only right next to its noun: "do log"
+                key = (_is_word_one(tokens, s), d, 0 if s.end <= ci else 1)
+                if best is None or key < best[0]:
+                    best = (key, s, ci)
+        if best:
+            heard[spec.id] = best[1].value
+            claim(best[1], best[2])
+        elif spec.kind == "hours":
+            free = [s for s in spans if id(s) not in taken and id(s) not in weak and _fits(spec, tokens, s)]
+            if free and not cues:
+                heard[spec.id] = free[0].value
+                claim(free[0])
+        elif spec.zero_ok and cues:
+            ci = cues[0]
+            if _zero_said(tokens[max(0, ci - _CUE_BEFORE):ci + _CUE_AFTER + 1]):
+                heard[spec.id] = 0
+                used.add(ci)
+
+    # 2. yes/no: the polarity word nearest the cue
+    for spec in specs:
+        if spec.kind != "bool":
+            continue
+        for ci in cue_at(spec.id):
+            near = [(abs(j - ci), j > ci, v) for j in range(max(0, ci - _POLARITY_BEFORE),
+                                                            min(len(tokens), ci + _POLARITY_AFTER + 1))
+                    if j != ci and j not in used and (v := _polarity(tokens[j], lang)) is not None]
+            if near:
+                heard[spec.id] = min(near)[2]
+                used.add(ci)
+                break
+
+    # 3. options and weekly days off, only near their cue
+    for spec in specs:
+        if spec.kind != "choice":
+            continue
+        for ci in cue_at(spec.id):
+            # The cue itself may carry the option when words fuse (Marathi जेवणानंतर = food + after).
+            window = [j for j in range(max(0, ci - _CUE_BEFORE), min(len(tokens), ci + _CUE_AFTER + 1))
+                      if j not in used]
+            if _weekday_options(spec):
+                days = sorted((abs(j - ci), j > ci, j, d) for j in window
+                              if j != ci and (d := _weekday_of(tokens[j])))
+                if days:
+                    heard[spec.id] = days[0][3]
+                    used.update({ci, days[0][2]})
+                    break
+                if _zero_said([tokens[j] for j in window]):
+                    heard[spec.id] = "none"
+                    used.add(ci)
+                    break
+                continue
+            hits = {opt: j for j in window for opt in spec.options if tokens[j] in OPTIONS.get(opt, ())}
+            if len(hits) == 1:
+                (opt, j), = hits.items()
+                heard[spec.id] = opt
+                used.update({ci, j})
+                break
+
+    # 4. the one day term
+    day_specs = [spec for spec in specs if spec.kind == "day"]
+    if len(day_specs) == 1:
+        free_tokens = [t if i not in used else _MASK for i, t in enumerate(tokens)]
+        day = _find_start(free_tokens, loose=True)
+        if day is not None:
+            heard[day_specs[0].id] = day
+
+    # 5. the main amount takes what is left of the rupee figures
+    for spec in specs:
+        if not spec.primary:
+            continue
+        free = [s for s in spans if id(s) not in taken and id(s) not in weak and s.tag != "hours"
+                and spec.min <= s.value <= spec.max
+                and (not (owners.get(id(s), set()) - set(heard)) or spec.id in owners[id(s)])]
+        money = [s for s in free if _money_adjacent(tokens, s)]
+        pick = money[0] if money else next((s for s in free if s.value >= 100), None)
+        if pick is not None:
+            heard[spec.id] = pick.value
+            claim(pick)
+        elif spec.zero_ok and any(t in CUES.get(spec.id, ()) for t in tokens) and _zero_said(tokens):
+            heard[spec.id] = 0
+    return heard, used
+
+
+def parse_scenario(text: str, scenario, expected_fields: Optional[list[str]] = None,
+                   lang: Optional[str] = None) -> dict:
+    """Terms of `scenario` actually heard, as {field: value}.
+
+    `expected_fields`: the question just asked (one field, or a group like rate+unit)."""
+    if scenario.id == "wage":
+        if expected_fields:
+            tokens = normalize(text)
+            return _parse_wage(tokens, list(expected_fields), loose=True, lang=lang) if tokens else {}
+        return parse_terms(text)
+    tokens = normalize(text)
+    if not tokens:
+        return {}
+    model = scenario.terms_model
+    from app.scenarios import FIELDS, WAGE_FIELDS
+    if expected_fields:
+        wage = [f for f in expected_fields if f in WAGE_FIELDS]
+        heard = _parse_wage(tokens, wage, loose=True, lang=lang) if wage else {}
+        for field in expected_fields:
+            if field not in WAGE_FIELDS:
+                value = _loose_value(FIELDS[field], tokens, lang)
+                if value is not None:
+                    heard[field] = value
+        return _valid_only(heard, model)
+
+    specs = [FIELDS[f] for f in scenario.fields if f not in WAGE_FIELDS]
+    heard, used = _strict_values(specs, tokens, lang)
+    wage = [f for f in scenario.fields if f in WAGE_FIELDS]
+    if wage:
+        masked = [t if i not in used else _MASK for i, t in enumerate(tokens)]
+        heard.update(_parse_wage(masked, wage, loose=False, lang=lang))
+    return _valid_only(heard, model)
 
 
 class RuleExtractor:
     name = "rules"
 
     def extract(self, transcript: str, lang: str, mode: str,
-                expected_field: Optional[str], terms: Terms) -> Terms:
-        heard = parse_terms(transcript, expected_field)
+                expected_field: Optional[str], terms: TermsBase) -> TermsBase:
+        from app.scenarios import for_terms
+        scenario = for_terms(terms)
+        fields = list(scenario.group_for(expected_field, terms.missing())) if expected_field else None
+        heard = parse_scenario(transcript, scenario, fields, lang)
         return merge_terms(terms, heard, mode)
 
+
+# --------------------------------------------------------------------------- language packs
+
+def _norm(word: str) -> str:
+    star = word.endswith("*")
+    core = "".join(normalize(word[:-1] if star else word))
+    return core + ("*" if star else "")
+
+
+def _merge_packs() -> None:
+    """Fold every language pack's recogniser words into the lexicons above."""
+    global THOUSAND_STEMS
+    unit_key = {"day": "day", "week": "week", "month": "month"}
+    lex_for = {
+        "yes": YES, "no": NO, "money": MONEY, "hours": HOURS, "today": TODAY, "tomorrow": TOMORROW,
+        "from": FROM_MARKER, "every": EVERY, "pay": PAY_WORDS, "food": FOOD, "positive": POSITIVE,
+        "late": LATE_WORDS, "zero": ZERO_WORDS,
+    }
+    thousand_stems = list(THOUSAND_STEMS)
+    for code in i18n.CODES:
+        words = i18n.lookup(code, "words") or {}
+        for key, lex in lex_for.items():
+            lex.extend(words.get(key, ()))
+        for key, unit in unit_key.items():
+            UNIT_WORDS[unit].extend(words.get(key, ()))
+        for day, day_words in (words.get("days") or {}).items():
+            WEEKDAY_WORDS[day].extend(day_words)
+        for opt, opt_words in (words.get("options") or {}).items():
+            OPTIONS.setdefault(opt, Lexicon([])).extend(opt_words)
+        if words.get("yes_only_here"):
+            YES_ONLY_IN.setdefault(code, Lexicon([])).extend(words["yes_only_here"])
+        for word, value in (words.get("numbers") or {}).items():
+            NUMBER_WORDS["".join(normalize(word))] = value
+        WEAK_NUMBER_WORDS.update("".join(normalize(w)) for w in words.get("weak_numbers", ()))
+        HUNDRED_WORDS.update("".join(normalize(w)) for w in words.get("hundred", ()))
+        for w in words.get("thousand", ()):
+            (thousand_stems.append(_norm(w)[:-1]) if w.endswith("*")
+             else THOUSAND_WORDS.add("".join(normalize(w))))
+        _NEG_SUFFIXES.extend(words.get("neg_suffix", ()))
+        _FROM_SUFFIXES.extend(words.get("from_suffix", ()))
+        for field, cue_words in (i18n.lookup(code, "cues") or {}).items():
+            CUES.setdefault(field, Lexicon([])).extend(cue_words)
+    THOUSAND_STEMS = tuple(dict.fromkeys(thousand_stems))
+
+
+_merge_packs()
 
 assert set(WEEKDAY_WORDS) == set(WEEKDAYS)

@@ -11,3 +11,6 @@ backend/data/
 frontend/.cert/
 # non-mock bundle chrome:check builds when GAWAH_API_BASE is set
 frontend/.dist-live/
+
+# local Python virtualenv
+backend/.venv/
