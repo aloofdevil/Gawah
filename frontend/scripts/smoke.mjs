@@ -22,6 +22,7 @@ import { createStubServer, loadMocks } from "./stub-server.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const STUB_PORT = 8787;
+const STT_STUB_PORT = 8788;
 
 // Point the live passes at a real backend instead of the stub:
 //   GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
@@ -67,6 +68,7 @@ function installDom() {
  */
 function installSpeech(window, { stagedVoices = false, englishOnly = false, stuckPage = false } = {}) {
   let active = null;
+  const heardIn = [];
 
   function results(text) {
     return {
@@ -224,10 +226,15 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
       window.setTimeout(() => finish(recognition), 0);
       return true;
     },
+    /** The locale each delivered phrase was listened for, in order. */
+    get heardIn() {
+      return heardIn;
+    },
     /** Deliver a spoken phrase to whichever step is currently listening. */
     deliver(text) {
       if (!active) return false;
       const recognition = active;
+      heardIn.push(recognition.lang);
       recognition.onresult?.(results(text));
       window.setTimeout(() => finish(recognition), 0);
       return true;
@@ -434,7 +441,13 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
   // --- Raju objects, and the correction must reach both of them ---
   await say("illa");
   expect("correction asked for", text().includes("Raju said no"));
-  await say("nahi, 900 rupaye");
+  // Raju speaks Kannada, so he is asked — and heard — in Kannada. Listening
+  // with hi-IN while he speaks Kannada is how Chrome mishears him.
+  expect("Raju is asked in his own language", text().includes("ಉದಾಹರಣೆ"));
+  await say("ಇಲ್ಲ, 900 ರೂಪಾಯಿ");
+  if (voice) {
+    expect("and the recogniser listens for Kannada", speech.heardIn.at(-1) === "kn-IN");
+  }
   expect("rate corrected", text().includes("900"));
   expect("both hear it again", text().includes("Read back to Suresh"));
 
@@ -1053,6 +1066,162 @@ async function theDeviceCheck(apiBase) {
   return failed;
 }
 
+// ---- a server that can transcribe ----------------------------------------------
+
+/** A recorder that always has a recording, so there is audio to send. */
+function installRecorder(window) {
+  class FakeMediaRecorder {
+    constructor() {
+      this.mimeType = "audio/webm";
+      this.ondataavailable = null;
+      this.onstop = null;
+    }
+    start() {}
+    stop() {
+      window.setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(["spoken audio"], { type: "audio/webm" }) });
+        this.onstop?.();
+      }, 0);
+    }
+  }
+  globalThis.MediaRecorder = FakeMediaRecorder;
+  window.MediaRecorder = FakeMediaRecorder;
+  Object.defineProperty(window.navigator, "mediaDevices", {
+    value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },
+    configurable: true,
+  });
+  return () => {
+    delete globalThis.MediaRecorder;
+    delete window.MediaRecorder;
+  };
+}
+
+/**
+ * With a Sarvam key, /api/config says stt: "sarvam". The spoken answer is
+ * still heard live by Chrome, then the recording goes to /api/stt and the
+ * server's text wins — and when Chrome returns nothing at all, the server is
+ * what rescues the answer. Any server failure must fall back to Chrome's text.
+ */
+async function aServerThatCanTranscribe(mocks) {
+  console.log(`\n— a server that can transcribe (Sarvam STT)`);
+
+  const calls = [];
+  const replies = [];
+  const server = createStubServer(mocks, {
+    config: { stt: "sarvam", tts: "browser", extractor: "rules" },
+    stt: async (raw, contentType) => {
+      const lang = /name="lang"\r\n\r\n(\w+)/.exec(raw)?.[1] ?? null;
+      calls.push({ lang, multipart: contentType.startsWith("multipart/form-data") });
+      return replies.shift() ?? [200, { text: "" }];
+    },
+  });
+  await new Promise((up) => server.listen(STT_STUB_PORT, "127.0.0.1", up));
+
+  const window = installDom();
+  const speech = installSpeech(window);
+  const removeRecorder = installRecorder(window);
+  const { App, React, ReactDOM, cleanup } = await loadApp({
+    useMock: false,
+    apiBase: `http://127.0.0.1:${STT_STUB_PORT}/api`,
+  });
+
+  let failed = 0;
+  const text = () => document.getElementById("root").textContent ?? "";
+  const expect = (what, condition) => {
+    if (condition) return;
+    failed += 1;
+    console.log(`  FAIL ${what}\n  --- screen ---\n${text().slice(0, 400)}\n`);
+  };
+  const settle = async (ms = 300) => {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  };
+  const until = async (condition, ms = 5000) => {
+    for (let waited = 0; waited < ms; waited += 200) {
+      if (condition()) return true;
+      await settle(200);
+    }
+    return condition();
+  };
+  const listening = () => until(() => speech.listening, 4000);
+  const set = (node, value) => {
+    const proto =
+      node instanceof window.HTMLSelectElement
+        ? window.HTMLSelectElement.prototype
+        : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(node, value);
+    node.dispatchEvent(
+      new window.Event(node instanceof window.HTMLSelectElement ? "change" : "input", { bubbles: true }),
+    );
+  };
+
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(App));
+  });
+  await settle(600);
+
+  const [nameA, nameB] = Array.from(document.querySelectorAll("input")).filter((n) => n.type !== "file");
+  const [langA, langB] = Array.from(document.querySelectorAll("select"));
+  await React.act(async () => {
+    set(nameA, "Suresh");
+    set(nameB, "Raju");
+    set(langA, "hi");
+    set(langB, "kn");
+  });
+  await settle(100);
+  await React.act(async () => {
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Start the deal"))
+      .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+  await settle(600);
+
+  // 1. Chrome mishears Suresh; the server's transcript is what counts.
+  replies.push([200, { text: "हाँ" }]);
+  expect("Suresh's consent is being listened for", await listening());
+  await React.act(async () => {
+    speech.deliver("hmm");
+  });
+  expect(
+    "the server's transcript is used, not Chrome's",
+    await until(() => calls.length >= 1 && text().includes("Raju") && !text().includes("Suresh, क्या आप")),
+  );
+  expect("the recording was sent as multipart", calls[0]?.multipart === true);
+  expect("in Suresh's language", calls[0]?.lang === "hi");
+
+  // 2. Chrome hears Raju and returns nothing at all; the server rescues it.
+  replies.push([200, { text: "ಹೌದು" }]);
+  expect("Raju's consent is being listened for", await listening());
+  await React.act(async () => {
+    speech.endWithNothing();
+  });
+  expect(
+    "a session Chrome gave up on is rescued by the server",
+    await until(() => calls.length >= 2 && !text().includes("did not catch that") && !text().includes("Raju, ")),
+  );
+  expect("in Raju's language", calls[1]?.lang === "kn");
+
+  // 3. The server fails; what Chrome heard is used instead.
+  replies.push([502, { detail: "sarvam stt failed: upstream 503" }]);
+  expect("the deal itself is being listened for", await listening());
+  await React.act(async () => {
+    speech.deliver("Kal se kaam shuru, 800 rupaye roz, har shanivaar payment");
+  });
+  // The terms table, not the screen: the on-screen hint itself says "800".
+  expect("a failed server falls back to Chrome's words", await until(() => text().includes("rate800")));
+  expect("and shows no error for it", !text().includes("sarvam stt failed"));
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  removeRecorder();
+  removeSpeech(window);
+  await new Promise((done) => server.close(done));
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
 // ---- run the passes ----------------------------------------------------------
 
 // The stub only runs when there is no real backend to talk to.
@@ -1098,13 +1267,14 @@ failures += await scanTheQr(liveBase);
 failures += await theDeviceCheck(liveBase);
 failures += await aVoiceThatArrivesLate();
 failures += await aPageStuckOnItsStartupVoices();
+failures += await aServerThatCanTranscribe(stub ? stub.module : (await loadMocks()).module);
 
 if (server) await new Promise((closed) => server.close(closed));
 if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: all nine passes completed"
+    ? "\nsmoke: all ten passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

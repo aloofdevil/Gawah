@@ -20,6 +20,7 @@ import ProviderBanner from "./components/ProviderBanner";
 import Spinner from "./components/Spinner";
 import Toast from "./components/Toast";
 import { useTTS } from "./hooks/useTTS";
+import { ServerSttContext } from "./speechConfig";
 import {
   expectedFieldFor,
   flowReducer,
@@ -272,6 +273,7 @@ export default function App() {
   const unclear = state.unclearTries > 0;
 
   return (
+    <ServerSttContext.Provider value={config?.stt === "sarvam"}>
     <main className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6 sm:px-5 sm:pt-8">
       <header className="mb-5">
         <h1 className="text-3xl font-bold tracking-tight text-teal-800">Gawah</h1>
@@ -420,6 +422,7 @@ export default function App() {
         />
       )}
     </main>
+    </ServerSttContext.Provider>
   );
 }
 

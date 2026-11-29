@@ -165,6 +165,32 @@ export function serverStt(file: Blob, lang: Lang): Promise<SttResponse> {
   return request<SttResponse>("/stt", { method: "POST", body: form });
 }
 
+/** How long a server transcript may take before we use Chrome's instead. */
+const STT_TIMEOUT_MS = 8000;
+
+/**
+ * Server transcript of a recording, or null — never an error. No key, a 429, a
+ * 502 from Sarvam, a timeout or an empty result all mean "use what Chrome
+ * heard", which the person has already seen on screen.
+ */
+export async function transcribeOnServer(file: Blob, lang: Lang): Promise<string | null> {
+  let timer = 0;
+  try {
+    const result = await Promise.race([
+      serverStt(file, lang),
+      new Promise<never>((_, fail) => {
+        timer = window.setTimeout(() => fail(new Error("timed out")), STT_TIMEOUT_MS);
+      }),
+    ]);
+    const text = result.text?.trim();
+    return text ? text : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 /** Server-side text-to-speech (Sarvam). Returns WAV audio, or 400 with no key. */
 export async function serverTts(text: string, lang: Lang): Promise<Blob> {
   const response = await fetch(`${BASE}/tts`, {

@@ -30,7 +30,16 @@ export interface UseSTT {
   error: string | null;
 }
 
-export function useSTT(onFinal: (text: string) => void): UseSTT {
+export interface UseSTTOptions {
+  /**
+   * The session ended having returned nothing, and no error — Chrome heard
+   * audio and gave up. The person is told; a caller with another way to
+   * transcribe the recording can try it.
+   */
+  onNothing?: () => void;
+}
+
+export function useSTT(onFinal: (text: string) => void, options: UseSTTOptions = {}): UseSTT {
   const [transcript, setTranscript] = useState("");
   const [interim, setInterim] = useState("");
   const [listening, setListening] = useState(false);
@@ -49,6 +58,8 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
   // Keep the latest callback without restarting recognition on every render.
   const onFinalRef = useRef(onFinal);
   onFinalRef.current = onFinal;
+  const onNothingRef = useRef(options.onNothing);
+  onNothingRef.current = options.onNothing;
 
   const supported = recognitionCtor() !== null;
 
@@ -154,6 +165,7 @@ export function useSTT(onFinal: (text: string) => void): UseSTT {
         if (!heard && !deliveredRef.current && !saidSomethingRef.current) {
           saidSomethingRef.current = true;
           setError("I did not catch that. Try again, or type below.");
+          onNothingRef.current?.();
         }
       };
 

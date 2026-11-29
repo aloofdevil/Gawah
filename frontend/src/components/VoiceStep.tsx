@@ -4,12 +4,14 @@
 // Each step mounts its own recogniser (key it by step in the parent), so a new
 // question never inherits the previous answer's transcript.
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import MicButton from "./MicButton";
 import TranscriptBox from "./TranscriptBox";
 import TypeInstead from "./TypeInstead";
 import { useRecorder } from "../hooks/useRecorder";
 import { useSTT } from "../hooks/useSTT";
+import { transcribeOnServer } from "../api";
+import { ServerSttContext } from "../speechConfig";
 import type { UseTTS } from "../hooks/useTTS";
 import type { Lang } from "../types";
 
@@ -53,12 +55,61 @@ export default function VoiceStep({
   const audioRef = useRef(onAudio);
   audioRef.current = onAudio;
 
-  const stt = useSTT((text) => {
-    void recorder.stop().then((blob) => {
-      if (blob && audioRef.current) audioRef.current(blob);
-    });
+  const serverStt = useContext(ServerSttContext);
+  const [transcribing, setTranscribing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /**
+   * With a server that can transcribe: send the recording and prefer its text,
+   * falling back to what Chrome heard. `heard` is null when Chrome returned
+   * nothing — then the server is the only chance before asking again.
+   */
+  // Every way of answering bumps this, so a server transcript that comes back
+  // after the person typed an answer, or started speaking again, is dropped
+  // instead of being submitted on top.
+  const attempt = useRef(0);
+
+  async function viaServer(heard: string | null) {
+    const mine = (attempt.current += 1);
+    const blob = await recorder.stop();
+    if (blob && audioRef.current) audioRef.current(blob);
+    let text = heard;
+    if (blob) {
+      setTranscribing(true);
+      const server = await transcribeOnServer(blob, lang);
+      if (!mounted.current) return;
+      setTranscribing(false);
+      if (server) text = server;
+    }
+    if (mine !== attempt.current) return; // answered another way meanwhile
+    if (!text) return; // Chrome's "I did not catch that" stays on screen.
+    if (!heard) stt.reset(); // rescued: that message is no longer true
     submitRef.current(text);
-  });
+  }
+
+  const stt = useSTT(
+    (text) => {
+      if (serverStt) {
+        void viaServer(text);
+        return;
+      }
+      void recorder.stop().then((blob) => {
+        if (blob && audioRef.current) audioRef.current(blob);
+      });
+      submitRef.current(text);
+    },
+    {
+      onNothing: () => {
+        if (serverStt) void viaServer(null);
+      },
+    },
+  );
 
   // Read the prompt out loud once, then open the mic.
   useEffect(() => {
@@ -85,12 +136,13 @@ export default function VoiceStep({
       stt.stop();
       return;
     }
+    attempt.current += 1;
     stt.reset();
     void recorder.start();
     stt.start(lang);
   }
 
-  const micState = busy ? "thinking" : stt.listening ? "listening" : "idle";
+  const micState = busy || transcribing ? "thinking" : stt.listening ? "listening" : "idle";
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -138,6 +190,7 @@ export default function VoiceStep({
         noSpeech={!stt.supported}
         emphasise={emphasiseTyping}
         onSubmit={(text) => {
+          attempt.current += 1;
           stt.stop();
           submitRef.current(text);
         }}

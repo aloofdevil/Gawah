@@ -46,6 +46,17 @@ function send(response, status, body) {
   response.end(payload);
 }
 
+function readRaw(request) {
+  return new Promise((resolve_, reject) => {
+    let raw = "";
+    request.on("data", (chunk) => {
+      raw += chunk;
+    });
+    request.on("end", () => resolve_(raw));
+    request.on("error", reject);
+  });
+}
+
 function readBody(request) {
   return new Promise((resolve_, reject) => {
     let raw = "";
@@ -64,7 +75,11 @@ function readBody(request) {
   });
 }
 
-export function createStubServer(mocks) {
+/**
+ * `overrides` lets a test play a server with a Sarvam key: `config` replaces
+ * /config, and `stt(raw, contentType)` answers /stt with [status, body].
+ */
+export function createStubServer(mocks, overrides = {}) {
   const { mockApi, peekDeal } = mocks;
 
   return createServer(async (request, response) => {
@@ -76,7 +91,14 @@ export function createStubServer(mocks) {
 
     try {
       if (path === "/health") return send(response, 200, await mockApi.health());
-      if (path === "/config") return send(response, 200, await mockApi.config());
+      if (path === "/config") {
+        return send(response, 200, overrides.config ?? (await mockApi.config()));
+      }
+      if (path === "/stt" && overrides.stt) {
+        const raw = await readRaw(request);
+        const [status, body] = await overrides.stt(raw, request.headers["content-type"] ?? "");
+        return send(response, status, body);
+      }
 
       if (path === "/deals" && method === "POST") {
         const body = await readBody(request);
