@@ -42,7 +42,7 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run smoke
 | `npm run lint` | ESLint is clean |
 | `npm run check:mocks` | The nine Part 4 sentences give the right terms, and the backend's refusals are refused |
 | `npm run check:parity` | The mock extractor agrees with the real backend, in the scripts Chrome actually returns |
-| `npm run smoke` | The app completes a whole deal, nine ways |
+| `npm run smoke` | The app completes a whole deal, ten ways |
 | `npm run chrome:check` | The same app in **real Chrome**, and what this device's voices actually are |
 | `npm run phone` | Serves the build to a phone over LAN HTTPS, or over USB with no certificate |
 
@@ -68,6 +68,9 @@ times over:
 9. **a page stuck on the voices it saw at startup** — what real Chrome does to a
    page opened while it is starting: no Hindi in the page, Hindi in any frame
    made later. The app must find it and speak through the frame
+10. **a server that can transcribe** — with a Sarvam key, the recording goes to
+    `/api/stt` and its text wins; a session Chrome gave up on is rescued; a
+    failing server falls back to what Chrome heard
 
 What none of it proves: that Chrome's recogniser really hears Hindi and Kannada,
 and that a device has a Kannada voice. **Those need a person, in Chrome, with a

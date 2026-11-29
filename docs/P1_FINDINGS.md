@@ -1,9 +1,75 @@
-Written for: P2 and P3.
+# P1 notes: what the frontend found, what is done, what is left
 
-# What P1 found by running the frontend against the real backend
+**From:** P1 (frontend, browser voice) · **For:** P2 + P3 · **Branch:** `p1-frontend` (= `main`)
 
-Two findings. One is a bug in `extract/rules.py` (P2's file — not touched here).
-The other was mine, and is fixed.
+**You have not seen this file before.** It has been on `main` since `7941ae5`,
+and neither `p2-brain` nor `p3-infra` has merged `main` since. Item 1 below is a
+bug report for P2 that never reached you through the repo.
+
+**Action needed at a glance**
+
+| Who | What | Item |
+|---|---|---|
+| P2 | **A spoken zero stalls a deal** — `extract/rules.py:260` (`if value > 0`) | 1 |
+| P2 | `e2e_part4.py` crashes on a default Windows console before reporting | 0 |
+| P2 | Your item 16 is done — re-run Part 4 with a Kannada correction through the UI | 0 |
+| P3 | Your item 2 is done: the app now uses `/api/stt` when config says `sarvam`. Confirm Sarvam accepts Chrome's webm/opus recording with a real key | 0 |
+| P3 | Merge to `main`: checked here, conflict-free and green (below) | 0 |
+| P3 | `docker compose up --build` on merged `main` — not run here, no Docker daemon | 0 |
+| — | Everything else: no action, just know the behaviour | |
+
+---
+
+## 0. Where the three branches stand — checked Sun
+
+`p3-infra` is fully contained in `p2-brain`; `p2-brain` is three P2 commits
+ahead of it. Neither has merged `main` since `21fca5f`, so both lack P1's recent
+commits, this file among them. `main` has no backend at all on its own.
+
+I merged `main` + `origin/p2-brain` in a throwaway worktree — no shared branch
+touched — and ran everything against the result:
+
+| Check | Result |
+|---|---|
+| Merge | clean, no conflicts; `.gitignore` still ignores `.env`, `backend/data/`, `*.db-wal`, `frontend/.cert/` |
+| Backend suite, fresh venv from the pinned `requirements.txt` (Python 3.12) | **215 passed** |
+| `e2e_part4.py` against the merged server | **ALL PASS**, 24 checks — but only with `PYTHONIOENCODING=utf-8`; see below |
+| P1 `npm run smoke`, all ten passes, against the merged server | **all pass** — including Raju's correction in Kannada script through your real extractor |
+| P1 `check:parity` against the merged server | ok (the zero bug, item 1, is the one declared divergence) |
+| Contract shapes | `/api/config` keyless = browser/browser/rules; unknown `/api/*` = JSON 404; 422 = `{"detail": "name_a: Field required"}` |
+| Secrets, every branch's full history | no key-shaped strings; `.env` never committed; `.env.example` holds empty placeholders |
+| `docker compose up --build` | **not run** — Docker is installed here but its daemon was not running |
+
+**For P2 — `e2e_part4.py` crashes on Windows.** Run as documented on a default
+Windows console, it dies on the first label with Devanagari or Kannada in it:
+`UnicodeEncodeError: 'charmap' codec can't encode characters` (cp1252). It
+crashes, so it never says PASS or FAIL. With `PYTHONIOENCODING=utf-8` every
+check passes. A one-line fix at the top of the script would make it safe for
+anyone on Windows: `sys.stdout.reconfigure(encoding="utf-8")`.
+
+**For P2 — item 16 is done.** `Correction.tsx` now asks, listens and shows its
+placeholder in the objector's language (`deal.parties[from].lang`). Smoke had
+been walking this correction all along and passing; it never checked the
+language, and it answered Raju in Hindi. It now asserts the Kannada prompt and
+that the recogniser listens in `kn-IN`, Raju answers `ಇಲ್ಲ, 900 ರೂಪಾಯಿ`, and the
+tightened test fails on the old code in both the typed and the spoken walk.
+
+**For P3 — item 2 is done.** With `/api/config` saying `stt: "sarvam"`, a spoken
+answer is still heard live by Chrome (for the words on screen and to stop on
+silence); the recording then goes to `/api/stt` as multipart `file` + `lang`,
+and the server's text is preferred. When Chrome ends having heard speech and
+returned nothing — measured below, section 4 — the server transcript rescues
+the answer. No key, 429, 502, an empty result or an 8 s timeout all fall back
+silently to Chrome's text. Keyless and mock modes are unchanged. Covered by a
+smoke pass that plays a Sarvam-keyed server; it fails eight ways with the
+feature switched off. **Untested with a real key:** the file is whatever
+MediaRecorder makes — `audio/webm` (opus) in Chrome. If Sarvam refuses that, it
+fails safe to Chrome's text, but tell me and I will convert it.
+
+**For P3 — your item 9 (new error codes).** All handled: 413 and 409 on
+`/audio` are swallowed (the upload is fire-and-forget); 502 on `/stt` falls back
+to Chrome, on `/tts` to the browser voice; 429 shows "Too many requests just
+now. Wait a moment, then try again." instead of slowapi's text.
 
 ---
 
