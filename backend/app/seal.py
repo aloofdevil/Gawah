@@ -16,13 +16,14 @@ import json
 from typing import Any, Optional
 
 from app import store
-from app.models import TERM_FIELDS, Deal, Seal, now_iso
+from app.models import Deal, Seal, now_iso
+from app.scenarios import FIELDS
 
 SEAL_FIELDS: tuple[str, ...] = (
     "id", "parties", "terms", "consent", "confirmations", "transcripts", "audio_hashes", "sealed_at",
 )
 
-_TERMS = set(TERM_FIELDS)
+_TERMS = set(FIELDS)  # every scenario's terms
 
 
 def payload(deal: Deal, sealed_at: str) -> dict[str, Any]:

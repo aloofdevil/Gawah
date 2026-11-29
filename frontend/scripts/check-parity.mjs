@@ -90,6 +90,7 @@ const CASES = [
   { what: "late, nothing devanagari", lang: "hi", field: "late_penalty_per_day", say: "कुछ नहीं", expect: { late_penalty_per_day: 0 } },
   { what: "late, nothing kannada", lang: "kn", field: "late_penalty_per_day", say: "ಏನಿಲ್ಲ", expect: { late_penalty_per_day: 0 } },
   { what: "late, the word zero", lang: "en", field: "late_penalty_per_day", say: "zero", expect: { late_penalty_per_day: 0 } },
+  { what: "late, the digit 0", lang: "hi", field: "late_penalty_per_day", say: "0 rupaye", expect: { late_penalty_per_day: 0 } },
 
   // ---- schedule and start date -------------------------------------------
   { what: "pay, every saturday devanagari", lang: "hi", say: "हर शनिवार सैलरी", expect: { pay_schedule: "weekly_saturday" } },
@@ -115,21 +116,9 @@ const YESNO = [
 
 // The one place the mock deliberately differs, with the reason. Checked in both
 // directions so neither side can change without this check noticing.
-const KNOWN_DIVERGENCE = [
-  {
-    what: 'late penalty said as the digit "0"',
-    lang: "hi",
-    field: "late_penalty_per_day",
-    say: "0 rupaye",
-    mock: 0,
-    backend: null,
-    why:
-      "backend extract/rules.py:260 drops a number span when the value is 0 " +
-      '("if value > 0"), so a spoken zero — which Chrome writes as "0" — leaves ' +
-      "the field unanswered and the question repeats. The mock answers 0. " +
-      "Reported to P2; delete this entry when rules.py is fixed.",
-  },
-];
+// None left: the spoken-zero divergence ("0 rupaye" for the late penalty) was fixed
+// in the backend's extract/rules.py, and is now an ordinary parity case below.
+const KNOWN_DIVERGENCE = [];
 
 let failures = 0;
 const log = (line) => console.log(line);

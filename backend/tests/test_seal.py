@@ -339,7 +339,7 @@ def test_health(client):
 
 
 def test_422_detail_is_a_string(client):
-    r = client.post("/api/deals", json={"name_a": "S", "lang_a": "ta", "name_b": "R", "lang_b": "kn"})
+    r = client.post("/api/deals", json={"name_a": "S", "lang_a": "xx", "name_b": "R", "lang_b": "kn"})
     assert r.status_code == 422 and r.json()["detail"].startswith("lang_a:")
 
 
@@ -480,10 +480,13 @@ def test_voice_input_validation(client, monkeypatch):
     _fake_post(monkeypatch, exc=AssertionError("must not be called"))
     assert client.post("/api/tts", json={"text": "", "lang": "hi"}).status_code == 422
     assert client.post("/api/tts", json={"text": "x" * 2501, "lang": "hi"}).status_code == 422
-    assert client.post("/api/tts", json={"text": "hi", "lang": "ta"}).status_code == 422
+    assert client.post("/api/tts", json={"text": "hi", "lang": "xx"}).status_code == 422
+    # Urdu is a Gawah language but not a Sarvam one: a clean 400, and Sarvam is never called.
+    r = client.post("/api/tts", json={"text": "ہاں", "lang": "ur"})
+    assert r.status_code == 400 and "unsupported" in r.json()["detail"]
     r = client.post("/api/stt", files={"file": ("s.webm", b"", "audio/webm")}, data={"lang": "hi"})
     assert r.status_code == 400
-    r = client.post("/api/stt", files={"file": ("s.webm", b"x", "audio/webm")}, data={"lang": "ta"})
+    r = client.post("/api/stt", files={"file": ("s.webm", b"x", "audio/webm")}, data={"lang": "xx"})
     assert r.status_code == 422
 
 

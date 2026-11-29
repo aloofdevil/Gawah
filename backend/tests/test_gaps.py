@@ -32,9 +32,17 @@ def test_question_order_matches_contract():
                              "late_penalty_per_day", "start_date"]
 
 
-def test_first_question_is_rate_in_a_language():
+def test_first_question_asks_rate_and_unit_together_in_a_language():
+    # Both missing: one question instead of two ("how much, and per day/week/month?").
     q = gaps.next_question(_deal())
-    assert q == {"field": "rate", "text": templates.QUESTIONS["rate"]["hi"], "lang": "hi"}
+    assert q["field"] == "rate" and q["fields"] == ["rate", "unit"] and q["lang"] == "hi"
+    assert q["text"] == templates.question(("rate", "unit"), "hi") != templates.QUESTIONS["rate"]["hi"]
+
+
+def test_rate_alone_when_unit_already_known():
+    q = gaps.next_question(_deal(unit="day"))
+    assert q == {"field": "rate", "fields": ["rate"], "text": templates.QUESTIONS["rate"]["hi"], "lang": "hi",
+                 "kind": "money", "options": []}
 
 
 def test_questions_always_in_party_a_language():

@@ -11,7 +11,8 @@ import logging
 from typing import Optional, Protocol, runtime_checkable
 
 from app.extract.rules import RuleExtractor, merge_terms
-from app.models import Terms
+from app.models import TermsBase
+from app.scenarios import for_terms
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ log = logging.getLogger(__name__)
 @runtime_checkable
 class Extractor(Protocol):
     def extract(self, transcript: str, lang: str, mode: str,
-                expected_field: Optional[str], terms: Terms) -> Terms: ...
+                expected_field: Optional[str], terms: TermsBase) -> TermsBase: ...
 
 
 _RULES = RuleExtractor()
@@ -39,14 +40,18 @@ def get_extractor() -> Extractor:
 
 
 def run_extraction(transcript: str, lang: str, mode: str,
-                   expected_field: Optional[str], terms: Terms) -> Terms:
+                   expected_field: Optional[str], terms: TermsBase) -> TermsBase:
     """Extract with the configured extractor, then re-apply the merge policy ourselves so
-    no extractor (e.g. an LLM) can overwrite a filled field outside a correction."""
+    no extractor (e.g. an LLM) can overwrite a filled field outside a correction.
+
+    An answer may only fill the question it answers: one term, or the terms asked
+    together with it (rate + unit) while they are all still missing."""
     extractor = get_extractor()
+    model = type(terms)
     try:
         out = extractor.extract(transcript, lang, mode, expected_field, terms)
-        if not isinstance(out, Terms):
-            out = Terms.model_validate(out)
+        if not isinstance(out, model):
+            out = model.model_validate(out if isinstance(out, dict) else out.model_dump())
     except Exception:
         if extractor is _RULES:
             raise
@@ -54,5 +59,6 @@ def run_extraction(transcript: str, lang: str, mode: str,
         out = _RULES.extract(transcript, lang, mode, expected_field, terms)
     heard = {f: v for f, v in out.model_dump().items() if v is not None and v != getattr(terms, f)}
     if expected_field:
-        heard = {f: v for f, v in heard.items() if f == expected_field}
+        allowed = for_terms(terms).group_for(expected_field, terms.missing())
+        heard = {f: v for f, v in heard.items() if f in allowed}
     return merge_terms(terms, heard, mode)

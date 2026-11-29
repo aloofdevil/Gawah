@@ -4,6 +4,8 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { getReadback, getReceipt } from "../api";
+import { useI18n } from "../i18n";
+import { langProps } from "../i18n/languages";
 import type { Deal, Receipt } from "../types";
 
 interface Props {
@@ -15,6 +17,7 @@ export default function Sealed({ deal, onRestart }: Props) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [summaries, setSummaries] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useI18n();
 
   useEffect(() => {
     let cancelled = false;
@@ -34,12 +37,12 @@ export default function Sealed({ deal, onRestart }: Props) {
   const shortHash = deal.seal ? `${deal.seal.hash.slice(0, 8)}…${deal.seal.hash.slice(-4)}` : "";
 
   const whatsappText = [
-    `Gawah — deal sealed ${deal.seal?.sealed_at ?? ""}`,
+    t("whatsappHead", { at: deal.seal?.sealed_at ?? "" }),
     "",
     ...summaries,
     "",
     `Seal: ${deal.seal?.hash ?? ""}`,
-    `Check it: ${verifyUrl}`,
+    `${t("whatsappCheck")}: ${verifyUrl}`,
   ].join("\n");
 
   function downloadReceipt() {
@@ -55,14 +58,11 @@ export default function Sealed({ deal, onRestart }: Props) {
 
   return (
     <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
-      <h2 className="text-speak font-semibold text-emerald-900">Sealed</h2>
-      <p className="mt-1 text-base text-emerald-800">
-        Both said yes. This deal now has a fingerprint — change one word and the check
-        below fails.
-      </p>
+      <h2 className="text-speak font-semibold text-emerald-900">{t("sealed")}</h2>
+      <p className="mt-1 text-base text-emerald-800">{t("sealedBody")}</p>
 
       <div className="mt-5 rounded-xl bg-white p-4">
-        <p className="text-sm uppercase tracking-wide text-stone-500">Seal</p>
+        <p className="text-sm uppercase tracking-wide text-stone-500">{t("seal")}</p>
         <p className="break-all font-mono text-lg">{shortHash}</p>
         <p className="mt-1 text-sm text-stone-500">{deal.seal?.sealed_at}</p>
       </div>
@@ -72,7 +72,7 @@ export default function Sealed({ deal, onRestart }: Props) {
           {summaries.map((text, index) => (
             <p
               key={text}
-              lang={deal.parties[index === 0 ? "a" : "b"].lang}
+              {...langProps(deal.parties[index === 0 ? "a" : "b"].lang)}
               className="rounded-xl bg-white p-4 text-lg leading-relaxed"
             >
               {text}
@@ -85,7 +85,7 @@ export default function Sealed({ deal, onRestart }: Props) {
         <QRCodeSVG value={verifyUrl} size={160} />
       </div>
       <p className="mt-2 text-center text-sm text-stone-600">
-        Scan to pull up this deal and check its seal
+        {t("scanToCheck")}
       </p>
 
       {error && (
@@ -100,7 +100,7 @@ export default function Sealed({ deal, onRestart }: Props) {
           className="block w-full rounded-2xl bg-emerald-700 px-6 py-4 text-center text-lg
                      font-semibold text-white"
         >
-          Send on WhatsApp
+          {t("sendWhatsApp")}
         </a>
         <button
           type="button"
@@ -109,21 +109,21 @@ export default function Sealed({ deal, onRestart }: Props) {
           className="w-full rounded-2xl border border-emerald-700 px-6 py-4 text-lg text-emerald-900
                      disabled:border-stone-300 disabled:text-stone-400"
         >
-          Download receipt
+          {t("downloadReceipt")}
         </button>
         <a
           href="/verify"
           className="block w-full rounded-2xl border border-stone-300 px-6 py-4 text-center
                      text-lg text-stone-700"
         >
-          Check a receipt
+          {t("checkReceipt")}
         </a>
         <button
           type="button"
           onClick={onRestart}
           className="min-h-11 w-full py-2 text-center text-base text-stone-500 underline"
         >
-          Start another deal
+          {t("startAnother")}
         </button>
       </div>
     </section>

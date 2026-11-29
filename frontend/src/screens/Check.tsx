@@ -25,7 +25,8 @@ import type { Lang, Terms } from "../types";
 
 // The Part 4 sentences, one per language. Say these, not something else: the
 // expectations below are what the contract says they must produce.
-const SCRIPT: Record<Lang, { say: string; expect: Partial<Terms> }> = {
+// The device check covers the three languages the plan's Part 4 script was written in.
+const SCRIPT: Partial<Record<Lang, { say: string; expect: Partial<Terms> }>> = {
   hi: {
     say: "कल से काम शुरू, 800 रुपये रोज़, हर शनिवार पेमेंट",
     expect: { rate: 800, unit: "day", pay_schedule: "weekly_saturday", start_date: "tomorrow" },
@@ -52,7 +53,7 @@ type Verdict = "good" | "partial" | "bad";
 
 function gradeAttempt(attempt: Attempt, lang: Lang): { verdict: Verdict; wrong: string[] } {
   if (attempt.error || !attempt.terms) return { verdict: "bad", wrong: [] };
-  const expected = SCRIPT[lang].expect;
+  const expected = SCRIPT[lang]!.expect;
   const wrong = (Object.keys(expected) as (keyof Terms)[]).filter(
     (field) => attempt.terms![field] !== expected[field],
   );
@@ -126,7 +127,9 @@ export default function Check() {
     stt.start(lang);
   }
 
-  const report = buildReport(attempts, stt.supported, tts.missingVoices);
+  // This page tests the plan's three languages only.
+  const missingHere = tts.missingVoices.filter((lang) => LANGS.includes(lang));
+  const report = buildReport(attempts, stt.supported, missingHere);
 
   async function copyReport() {
     try {
@@ -178,7 +181,7 @@ export default function Check() {
         </p>
         <div className="mt-2 text-base">
           {LANGS.map((lang) => {
-            const missing = tts.missingVoices.includes(lang);
+            const missing = missingHere.includes(lang);
             const known = tts.voicesSettled;
             return (
               <div
@@ -196,7 +199,7 @@ export default function Check() {
                   )}
                   <button
                     type="button"
-                    onClick={() => void tts.speak(SCRIPT[lang].say, lang)}
+                    onClick={() => void tts.speak(SCRIPT[lang]!.say, lang)}
                     disabled={!known || missing || tts.speaking}
                     className="min-h-11 rounded-lg border border-stone-300 px-4 py-2 text-sm text-stone-700
                                disabled:opacity-40"
@@ -228,7 +231,7 @@ export default function Check() {
                 <span className="text-xs text-stone-400">{SPEECH_LOCALE[lang]}</span>
               </div>
               <p className="mt-2 rounded-xl bg-stone-50 px-4 py-3 text-xl leading-snug text-stone-800">
-                {SCRIPT[lang].say}
+                {SCRIPT[lang]!.say}
               </p>
 
               <button

@@ -1,6 +1,7 @@
 // Shown after two unclear answers (rule 2.6.5). Big, in that person's script.
 
 import { NO_FACE, NO_TRANSCRIPT, YES_FACE, YES_TRANSCRIPT } from "../prompts";
+import { langProps } from "../i18n/languages";
 import type { Lang } from "../types";
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
 
 export default function YesNoButtons({ lang, busy, onPick }: Props) {
   return (
-    <div className="mt-5 grid grid-cols-2 gap-3">
+    <div className="mt-5 grid grid-cols-2 gap-3" {...langProps(lang)}>
       <button
         type="button"
         disabled={busy}

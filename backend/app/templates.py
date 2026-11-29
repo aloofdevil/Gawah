@@ -7,44 +7,19 @@ Kannada in Kannada script. Kannada strings must be checked by a native speaker.
 
 from __future__ import annotations
 
-from app.models import Deal, Terms
+from typing import Any
 
+from app import i18n, scenarios
+from app.models import TERM_FIELDS, Deal, Terms
+
+# hi / kn / en construction readbacks are hand-written full sentences (below), checked by
+# native speakers. Every other language and scenario uses the generic "label: value" lines.
+SENTENCE_LANGS = ("hi", "kn", "en")
+
+# Construction questions, per field and language. The text itself lives in the language
+# packs (app/i18n/<lang>.py, `fields.<field>.q`), so every language is edited in one place.
 QUESTIONS: dict[str, dict[str, str]] = {
-    "rate": {
-        "hi": "मज़दूरी कितने रुपये तय हुई है? सिर्फ़ रकम बोलिए, जैसे 800 रुपये।",
-        "kn": "ಕೂಲಿ ಎಷ್ಟು ರೂಪಾಯಿ? ಮೊತ್ತ ಮಾತ್ರ ಹೇಳಿ, ಉದಾಹರಣೆಗೆ 800 ರೂಪಾಯಿ.",
-        "en": "How much is the wage? Just say the amount, like 800 rupees.",
-    },
-    "unit": {
-        "hi": "यह रकम रोज़ की है, हफ़्ते की, या महीने की?",
-        "kn": "ಈ ಮೊತ್ತ ದಿನಕ್ಕೋ, ವಾರಕ್ಕೋ, ಅಥವಾ ತಿಂಗಳಿಗೋ?",
-        "en": "Is that per day, per week, or per month?",
-    },
-    "pay_schedule": {
-        "hi": "पैसे कब मिलेंगे? रोज़, हर महीने, या हफ़्ते का कोई दिन, जैसे हर शनिवार?",
-        "kn": "ಸಂಬಳ ಯಾವಾಗ ಕೊಡುತ್ತೀರಿ? ಪ್ರತಿದಿನ, ಪ್ರತಿ ತಿಂಗಳು, ಅಥವಾ ವಾರದ ಒಂದು ದಿನ, ಉದಾಹರಣೆಗೆ ಪ್ರತಿ ಶನಿವಾರ?",
-        "en": "When will the money be paid? Daily, monthly, or on a day each week, like every Saturday?",
-    },
-    "work_hours": {
-        "hi": "रोज़ कितने घंटे काम होगा? जैसे 8 घंटे।",
-        "kn": "ದಿನಕ್ಕೆ ಎಷ್ಟು ಗಂಟೆ ಕೆಲಸ? ಉದಾಹರಣೆಗೆ 8 ಗಂಟೆ.",
-        "en": "How many hours of work per day? For example, 8 hours.",
-    },
-    "food_included": {
-        "hi": "क्या खाना मिलेगा? हाँ या नहीं बोलिए।",
-        "kn": "ಊಟ ಕೊಡುತ್ತೀರಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.",
-        "en": "Is food included? Say yes or no.",
-    },
-    "late_penalty_per_day": {
-        "hi": "पैसे देर से देने पर हर दिन कितना जुर्माना, यानी कितने रुपये ज़्यादा? रकम बोलिए, या 'कुछ नहीं' बोलिए।",
-        "kn": "ಸಂಬಳ ತಡವಾದರೆ ದಿನಕ್ಕೆ ಎಷ್ಟು ದಂಡ, ಅಂದರೆ ಎಷ್ಟು ರೂಪಾಯಿ ಹೆಚ್ಚು? ಮೊತ್ತ ಹೇಳಿ, ಅಥವಾ 'ಏನೂ ಇಲ್ಲ' ಎನ್ನಿ.",
-        "en": "If payment is late, how many rupees extra per day? Say an amount, or say 'nothing'.",
-    },
-    "start_date": {
-        "hi": "काम कब से शुरू होगा? आज, कल, या कोई दिन, जैसे सोमवार।",
-        "kn": "ಕೆಲಸ ಯಾವಾಗಿನಿಂದ ಶುರು? ಇಂದು, ನಾಳೆ, ಅಥವಾ ಯಾವುದಾದರೂ ದಿನ, ಉದಾಹರಣೆಗೆ ಸೋಮವಾರ.",
-        "en": "When does the work start? Today, tomorrow, or a day like Monday?",
-    },
+    field: {lang: i18n.text(lang, "fields", field, "q") for lang in i18n.CODES} for field in TERM_FIELDS
 }
 
 DAY_NAMES = {
@@ -129,8 +104,94 @@ def _sentences(t: Terms, lang: str) -> list[str]:
 
 def summary(deal: Deal, lang: str) -> str:
     """The readback, e.g. (hi) "सुरेश और राजू के बीच सौदा: काम कल से शुरू होगा। ..."."""
+    if deal.deal_type != "wage" or lang not in SENTENCE_LANGS:
+        return generic_summary(deal, lang)
     a, b = deal.parties.a.name, deal.parties.b.name
     head = {"hi": f"{a} और {b} के बीच सौदा:",
             "kn": f"{a} ಮತ್ತು {b} ನಡುವಿನ ಒಪ್ಪಂದ:",
             "en": f"Deal between {a} and {b}:"}[lang]
     return " ".join([head, *_sentences(deal.terms, lang)])
+
+
+# --------------------------------------------------------------------------- every scenario
+
+def label(field: str, lang: str) -> str:
+    return i18n.text(lang, "fields", field, "label")
+
+
+def role_name(role: str, lang: str) -> str:
+    return i18n.text(lang, "roles", role)
+
+
+def scenario_text(scenario_id: str, key: str, lang: str) -> str:
+    return i18n.text(lang, "scenarios", scenario_id, key)
+
+
+def _day(value: str, lang: str) -> str:
+    if value in ("today", "tomorrow"):
+        return i18n.text(lang, "values", value)
+    return i18n.text(lang, "values", "days", value)
+
+
+def render(spec: scenarios.FieldSpec, value: Any, lang: str) -> str:
+    """A term's value as it is spoken in `lang`: 800 -> "800 रुपये", True -> "हाँ"."""
+    kind = spec.kind
+    if kind == "money":
+        return i18n.text(lang, "values", "money_zero") if value == 0 else \
+            i18n.text(lang, "values", "money").format(n=value)
+    if kind == "hours":
+        return i18n.text(lang, "values", "hours").format(n=value)
+    if kind == "count":
+        return i18n.text(lang, "values", "options", "none") if value == 0 and spec.min == 0 else str(value)
+    if kind == "bool":
+        return i18n.text(lang, "values", "yes" if value else "no")
+    if kind == "day":
+        return _day(value, lang)
+    if kind == "unit":
+        return i18n.text(lang, "values", "per", value)
+    if kind == "schedule":
+        if value in ("daily", "monthly"):
+            return i18n.text(lang, "values", "schedule", value)
+        day = i18n.text(lang, "values", "days", value.removeprefix("weekly_"))
+        return i18n.text(lang, "values", "schedule", "weekly").format(day=day)
+    if kind == "choice":
+        if value in DAY_NAMES:
+            return i18n.text(lang, "values", "days", value)
+        return i18n.text(lang, "values", "options", value)
+    return str(value)
+
+
+def generic_summary(deal: Deal, lang: str) -> str:
+    """Heading, then one "label: value." line per term that has been said."""
+    scenario = scenarios.get(deal.deal_type)
+    a, b = deal.parties.a, deal.parties.b
+    head = i18n.text(lang, "readback", "head").format(
+        scenario=scenario_text(scenario.id, "name", lang),
+        a=a.name, role_a=role_name(a.role, lang), b=b.name, role_b=role_name(b.role, lang))
+    line = i18n.text(lang, "readback", "line")
+    lines = [line.format(label=label(spec.id, lang), value=render(spec, getattr(deal.terms, spec.id), lang))
+             for spec in scenario.specs if getattr(deal.terms, spec.id) is not None]
+    return " ".join([head, *lines])
+
+
+def question(fields: tuple[str, ...], lang: str) -> str:
+    """The question for one term, or for a group asked together (rate + unit)."""
+    key = "_".join(fields)
+    if len(fields) > 1 and i18n.has_text(lang, "fields", key, "q"):
+        return i18n.text(lang, "fields", key, "q")
+    return i18n.text(lang, "fields", fields[0], "q")
+
+
+def options(spec: scenarios.FieldSpec, lang: str) -> list[dict[str, Any]]:
+    """Tap-to-answer buttons for a term: [{value, label}] in `lang`. The label is also
+    what gets sent as the answer, and the recogniser understands it (tests check)."""
+    out = []
+    for value in scenarios.option_values(spec):
+        if spec.kind == "money" and value == 0:
+            text = i18n.text(lang, "values", "money_zero")
+        elif spec.kind == "count" and value == 0:
+            text = i18n.text(lang, "values", "options", "none")
+        else:
+            text = render(spec, value, lang)
+        out.append({"value": value, "label": text})
+    return out

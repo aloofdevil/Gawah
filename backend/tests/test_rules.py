@@ -190,3 +190,9 @@ def test_random_input_never_crashes_and_only_yields_valid_terms():
 
 def test_huge_input_is_capped():
     assert parse_terms("800 rupaye roz " * 5000)["rate"] == 800
+
+
+def test_spoken_zero_digit_answers_the_late_penalty():
+    # Chrome writes a spoken "zero" as "0" (P1 findings, item 1): it must not stall the deal.
+    assert parse_terms("0", "late_penalty_per_day") == {"late_penalty_per_day": 0}
+    assert parse_terms("0 rupaye", "late_penalty_per_day") == {"late_penalty_per_day": 0}

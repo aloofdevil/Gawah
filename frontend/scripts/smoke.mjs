@@ -406,7 +406,9 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
 
   // --- setup ---
   const [nameA, nameB] = allByTag("input").filter((node) => node.type !== "file");
-  const [langA, langB] = allByTag("select");
+  // By name: the header has its own language picker for the interface.
+  const langA = document.querySelector('select[name="lang_a"]');
+  const langB = document.querySelector('select[name="lang_b"]');
   await interact(() => setValue(nameA, "Suresh"), 0);
   await interact(() => setValue(nameB, "Raju"), 0);
   await interact(() => setValue(langA, "hi"), 0);
@@ -1196,7 +1198,8 @@ async function aServerThatCanTranscribe(mocks) {
   await settle(600);
 
   const [nameA, nameB] = Array.from(document.querySelectorAll("input")).filter((n) => n.type !== "file");
-  const [langA, langB] = Array.from(document.querySelectorAll("select"));
+  const langA = document.querySelector('select[name="lang_a"]');
+  const langB = document.querySelector('select[name="lang_b"]');
   await React.act(async () => {
     set(nameA, "Suresh");
     set(nameB, "Raju");

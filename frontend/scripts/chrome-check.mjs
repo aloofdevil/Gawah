@@ -535,7 +535,9 @@ try {
   await layout("setup");
   await page.evaluate(`(async () => {
     const [nameA, nameB] = Array.from(document.querySelectorAll("input")).filter((i) => i.type !== "file");
-    const [langA, langB] = Array.from(document.querySelectorAll("select"));
+    // By name: the header has its own picker for the interface language.
+    const langA = document.querySelector('select[name="lang_a"]');
+    const langB = document.querySelector('select[name="lang_b"]');
     window.__g.set(nameA, "Suresh");
     window.__g.set(nameB, "Raju");
     window.__g.set(langA, "hi");
@@ -565,7 +567,8 @@ try {
     'window.__g.type("Kal se kaam shuru, 800 rupaye roz, har shanivaar payment")',
   );
   // The terms table, not the screen: the hint under the mic itself says "800".
-  expect("the rate reached the terms", /rate\s*800/.test(await screenText()));
+  // The terms table shows each term by its label and value: "Wage ₹800".
+  expect("the rate reached the terms", /Wage\s*₹800/.test(await screenText()));
   await layout("a question");
 
   for (let i = 0; i < 6; i += 1) {
@@ -678,7 +681,7 @@ try {
     "the corrected deal goes back to both of them",
     await waitFor('window.__g.text().includes("Read back to Suresh")'),
   );
-  expect("at the corrected rate", /rate\s*900/.test(await screenText()));
+  expect("at the corrected rate", /Wage\s*₹900/.test(await screenText()));
   await page.evaluate('window.__g.press("Suresh has heard it")');
   await page.evaluate('window.__g.type("haan")');
   await page.evaluate('window.__g.wait(() => window.__g.text().includes("Read back to Raju"))');
@@ -782,7 +785,7 @@ try {
     const caught = await screenText();
     expect(
       "and the change is named: rate, 800 against 900",
-      /rate/.test(caught) && caught.includes("800") && caught.includes("900") && !caught.includes("No sealed deal"),
+      /Wage|rate/.test(caught) && caught.includes("800") && caught.includes("900") && !caught.includes("No sealed deal"),
       caught.slice(0, 300),
     );
     await layout("verify, changed");
@@ -835,9 +838,10 @@ try {
   expect("/check reports the browser", checkScreen.includes("Can listen"));
   expect(
     "/check agrees with this device about voices",
+    // The per-language marker, not "no voice": the page's own explanation says that too.
     missing.length === 0
-      ? !checkScreen.includes("no voice")
-      : checkScreen.includes("no voice"),
+      ? !checkScreen.includes("no voice — big text")
+      : checkScreen.includes("no voice — big text"),
     `missing here: ${missing.join(", ") || "none"}`,
   );
 
