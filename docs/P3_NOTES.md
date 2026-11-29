@@ -16,7 +16,10 @@ another person's file is item 1.
 | P2 | Pull before editing `routes_deal.py`; don't re-add the limit | 7 |
 | All | 👍 the optional `GEMINI_MODEL` env var | 8 |
 | P1 | FYI: new error codes (413, 429, 502, 409) | 9 |
-| P3 (human) | Merge to `main`, Render service, Sarvam and Gemini keys, test on phones | 6, 7 |
+| ✅ done Sun | Merge to `main`; fresh-clone `docker compose up` on `main`; `render.yaml` (by P1, see "Sun 29") | 6, 7 |
+| Someone with the team's Render login | **New → Blueprint** → this repo; paste the keys if we have them | Sun 29 |
+| Someone with keys | Sarvam STT/TTS and Gemini with real keys, incl. Chrome's webm/opus going to `/api/stt` | Sun 29 |
+| Someone with 2 phones | The live link on Android Chrome: mic, and Kannada TTS via Sarvam | Sun 29 |
 | — | Everything else: no action, just know the behaviour | |
 
 ---
@@ -118,6 +121,53 @@ multipart `file` + `lang` and returns `{text}`.
 - **Lint (P2, FYI):** `ruff --select E,F` flags 4 things in P2's tests:
   - an unused `Terms` import in `test_gaps.py`,
   - 3 lines over 125 characters in `test_routes_deal.py`.
+
+## Sun 29: P3's remaining work, done by P1
+
+P1 took on P3's open items on Sunday, at the team lead's request. Nothing on
+`p3-infra` was touched; everything went through `main`.
+
+**Merged to `main`** — `e68f050`, `origin/p2-brain` into `main`. Your item 7 was
+right: no conflicts. `main` now contains `p1-frontend`, `p2-brain` and
+`p3-infra`. **Pull `main` before your next change**, and per item 1, don't add
+the `/utterance` limit again.
+
+**Fresh-clone test on `main`** — `git clone` of the public repo, no `.env`,
+`docker compose up --build`:
+
+| Check | Result |
+|---|---|
+| One command, no keys | built and started in 39 s; healthy; `/api/config` = browser/browser/rules |
+| Serves the app | `/`, `/verify`, `/check` all 200; the bundle is built without mocks |
+| Runs as | `gawah`, not root |
+| P2's `e2e_part4.py` against it | 24/24 PASS |
+| P1's smoke, all ten passes, against it | all pass |
+| The plan's Part 4 script in real Chrome, **on the container's own frontend** (`GAWAH_APP_URL`) | 40/40 |
+| `docker restart`, then the sealed deal | still sealed at 900, same hash; receipt 200; still verifies |
+| 32 calls to `/api/tts` in a minute | 30 answered, then 429 `{"detail": "rate limit exceeded: 30 per 1 minute"}` |
+
+**As Render will run it** — the same image, `PORT=10000` (Render's default), no
+volume, no compose: healthy by Docker's own health check (it follows `$PORT`),
+and `e2e_part4.py` all pass. `/data` exists in the image and is owned by
+`gawah`, so the free plan's missing disk only means deals don't survive a
+restart; it doesn't break writes.
+
+**`render.yaml`** — a Blueprint, so the deploy is New → Blueprint → this repo.
+It encodes your README steps: Docker, free plan, Singapore, `main` with
+auto-deploy, `/api/health`, and both keys as `sync: false` (asked for at
+creation, never in git). It parses as YAML; it has **not** been validated by
+Render itself, which needs the team's login. If Render rejects a field, the
+manual steps in the README still work unchanged.
+
+**`chrome:check` can test a deployment** — `GAWAH_APP_URL=<url>` opens that URL
+instead of building or serving anything, so the live link can be checked with
+the same 40 checks once it exists.
+
+**Still needs a person** (account logins, keys, phones — nothing in code):
+create the Render Blueprint; test Sarvam and Gemini with real keys — and with a
+Sarvam key, check that `/api/stt` accepts the `audio/webm` (opus) that Chrome's
+MediaRecorder produces, since the frontend now sends it (P1 notes item 0); and
+the live link on two phones.
 
 ## Status of `p3-infra`
 

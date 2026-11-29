@@ -14,8 +14,7 @@ bug report for P2 that never reached you through the repo.
 | P2 | `e2e_part4.py` crashes on a default Windows console before reporting | 0 |
 | P2 | Your item 16 is done — re-run Part 4 with a Kannada correction through the UI | 0 |
 | P3 | Your item 2 is done: the app now uses `/api/stt` when config says `sarvam`. Confirm Sarvam accepts Chrome's webm/opus recording with a real key | 0 |
-| P3 | Merge to `main`: checked here, conflict-free and green (below) | 0 |
-| P3 | `docker compose up --build` on merged `main` — not run here, no Docker daemon | 0 |
+| ✅ done Sun | Merged to `main` (`e68f050`); fresh-clone `docker compose up` on `main` passes; `render.yaml` added — see `docs/P3_NOTES.md` "Sun 29" | — |
 | All | FYI: the plan's Part 4 script now passes in real Chrome against the merged backend | 0b |
 | — | Everything else: no action, just know the behaviour | |
 
@@ -106,8 +105,10 @@ caught" passed while *every* receipt was being rejected, so the untouched one
 is now verified first; and a permission denied over the protocol did not
 override the flag that auto-accepts the mic, so the blocked-mic run now gets
 its own browser that really refuses it. One run exited non-zero with no failed
-check printed; it did not happen again in five reruns, and I could not find
-why.
+check printed. Found later: when Chrome's first page was still committing as
+the harness attached, the navigation destroyed the context mid-call, or took
+the injected driver with it. The driver now goes into every new document, and
+a destroyed context is retried; eight runs out of eight since.
 
 ---
 

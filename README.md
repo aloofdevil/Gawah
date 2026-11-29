@@ -113,10 +113,24 @@ B corrects the rate to 900; the tampered receipt shows ❌ `rate`).
 
 ## Deploying (Render)
 
+**Quickest:** on Render, **New → Blueprint**, pick this repo. `render.yaml` sets
+everything: Docker, free plan, Singapore, branch `main` with auto-deploy, health
+check `/api/health`. Render asks for `SARVAM_API_KEY` and `GEMINI_API_KEY`;
+leave them empty for keyless mode. Their values never go into git.
+
+**By hand**, the same thing:
+
 1. On Render, create a **New → Web Service** from this repo. Runtime: **Docker**.
    Branch: `main`, with auto-deploy on.
 2. Optionally, add `SARVAM_API_KEY` and `GEMINI_API_KEY` under **Environment**.
 3. Health check path: `/api/health`.
+
+**Checking the live link:** open it once to wake it, then run the plan's Part 4
+script against it in real Chrome, at phone width:
+
+```bash
+cd frontend && GAWAH_APP_URL=https://<your-service>.onrender.com npm run chrome:check
+```
 
 The container listens on `$PORT` when Render sets it, and on 8000 otherwise. Render's
 free tier has no persistent disk, so deals are lost when the service restarts. That

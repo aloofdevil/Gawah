@@ -85,7 +85,14 @@ GAWAH_API_BASE=http://127.0.0.1:8000/api npm run chrome:check           # agains
 
 With `GAWAH_API_BASE` it builds a non-mock bundle into `.dist-live/`
 (gitignored) and proxies `/api` to that backend through its own origin, so the
-whole run below happens against the real server.
+whole run below happens against the real server. With `GAWAH_APP_URL` it builds
+and serves nothing: Chrome opens that URL — `http://127.0.0.1:8000` for the
+Docker container, or the live link — so what is tested is exactly the frontend
+that deployment serves:
+
+```bash
+GAWAH_APP_URL=https://<your-service>.onrender.com npm run chrome:check
+```
 
 It runs the plan's Part 4 script, typed, at a phone's width (360 px):
 

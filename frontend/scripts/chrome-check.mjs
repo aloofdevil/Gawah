@@ -33,6 +33,10 @@ const dist = join(root, "dist");
 // through this same origin.
 const API = process.env.GAWAH_API_BASE?.replace(/\/$/, "") ?? null;
 const served = API ? join(root, ".dist-live") : dist;
+// With GAWAH_APP_URL set, nothing is built or served here: Chrome opens that
+// URL — a running container, the live link — so what is tested is exactly the
+// frontend that deployment serves, talking to its own backend.
+const APP_URL = process.env.GAWAH_APP_URL?.replace(/\/$/, "") ?? null;
 const PORT = Number(process.env.GAWAH_CHROME_PORT ?? 8901);
 
 const CHROME_CANDIDATES = [
@@ -182,11 +186,24 @@ async function attach(url) {
   }
 
   async function evaluate(expression) {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
+    // A page that navigates while we talk to it — the first load, still
+    // committing when we attach — destroys the context mid-call. That is the
+    // harness's timing, not the app's, so wait for the new page and ask again.
+    let result;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        result = await send("Runtime.evaluate", {
+          expression,
+          returnByValue: true,
+          awaitPromise: true,
+        });
+        break;
+      } catch (error) {
+        const gone = /Execution context was destroyed|Cannot find context/.test(String(error.message));
+        if (!gone || attempt >= 8) throw error;
+        await new Promise((done) => setTimeout(done, 500));
+      }
+    }
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     }
@@ -370,7 +387,9 @@ async function makeWav(directory) {
 
 // ---- run ---------------------------------------------------------------------
 
-if (API) {
+if (APP_URL) {
+  console.log(`testing the app served at ${APP_URL}`);
+} else if (API) {
   console.log(`building a non-mock bundle for ${API} ...`);
   const built = await new Promise((done) => {
     const child = spawn(
@@ -403,9 +422,11 @@ if (!chromePath) {
   process.exit(1);
 }
 
-const server = serveDist();
-await new Promise((up) => server.listen(PORT, "127.0.0.1", up));
-const origin = `http://127.0.0.1:${PORT}`;
+const server = APP_URL ? null : serveDist();
+if (server) await new Promise((up) => server.listen(PORT, "127.0.0.1", up));
+const origin = APP_URL ?? `http://127.0.0.1:${PORT}`;
+// Against a deployment the deal is real, so the verify step reloads like a person would.
+const live = Boolean(API || APP_URL);
 
 const profile = await mkdtemp(join(tmpdir(), "gawah-chrome-"));
 const wav = await makeWav(profile);
@@ -439,6 +460,10 @@ try {
   console.log(wav ? "microphone: a synthesized WAV" : "microphone: silent fake device");
 
   page = await attach(origin);
+  // Into every document from now on, not just this one: the first load can
+  // still be committing, and a navigation would otherwise take the driver with
+  // it — the next call then finds window.__g undefined.
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: DRIVER });
   // Ask for voices the moment we can, the way a page opened while Chrome is
   // still starting does. That is what leaves a page stuck on the five
   // operating-system voices, and the app has to recover from it.
@@ -500,9 +525,11 @@ try {
     page.evaluate(`window.__g.wait(() => ${expression}, ${ms}).then(() => true, () => false)`);
 
   console.log(
-    API
-      ? `\n— the Part 4 script, typed, in real Chrome, against ${API}`
-      : "\n— the Part 4 script, typed, in real Chrome, on mocks",
+    APP_URL
+      ? `\n— the Part 4 script, typed, in real Chrome, on ${APP_URL}`
+      : API
+        ? `\n— the Part 4 script, typed, in real Chrome, against ${API}`
+        : "\n— the Part 4 script, typed, in real Chrome, on mocks",
   );
   await page.evaluate("window.__g.recordSpeech()");
   await layout("setup");
@@ -700,7 +727,7 @@ try {
     );
     await page.send("DOM.enable");
     const upload = async (file) => {
-      if (API) {
+      if (live) {
         await page.send("Page.navigate", { url: `${origin}/verify` });
         await new Promise((done) => setTimeout(done, 1200));
         await page.evaluate(DRIVER);
@@ -853,6 +880,7 @@ try {
     secondProfile = blockedProfile;
     debugPort = await discoverPort(blockedProfile);
     const blocked = await attach(origin);
+    await blocked.send("Page.addScriptToEvaluateOnNewDocument", { source: DRIVER });
     try {
       // Attached while its first page may still be loading: a navigation then
       // wipes whatever was injected, so retry until the page has settled.
@@ -937,7 +965,7 @@ try {
     /* already gone */
   }
   if (secondProfile) await rm(secondProfile, { recursive: true, force: true }).catch(() => {});
-  server.close();
+  server?.close();
   await rm(profile, { recursive: true, force: true }).catch(() => {});
 }
 

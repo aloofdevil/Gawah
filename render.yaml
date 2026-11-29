@@ -1,0 +1,29 @@
+# Render Blueprint: New -> Blueprint -> pick this repo. Everything a manual
+# "New -> Web Service" would need is here, so nothing has to be typed in by hand.
+#
+# The two keys are optional (keyless mode works without them) and `sync: false`
+# means Render asks for their values when the Blueprint is created; they are
+# never written to this file or to git.
+services:
+  - type: web
+    name: gawah
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore # closest Render region to India
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+    # The free plan has no persistent disk, so deals are lost when the service
+    # restarts or redeploys: seal and verify in the same session during a demo.
+    # On a paid plan, keep them by adding:
+    #   disk:
+    #     name: gawah-data
+    #     mountPath: /data
+    #     sizeGB: 1
