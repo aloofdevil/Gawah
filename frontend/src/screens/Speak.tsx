@@ -1,7 +1,12 @@
 // Party A says the whole deal in one go. Whatever is missing becomes a question
-// on the next screen, so there is no need to be complete here.
+// on the next screen, so there is no need to be complete here. The example is
+// the scenario's own, in A's language — and the backend is tested to read every
+// one of them back correctly, so saying it as shown always works.
 
 import VoiceStep from "../components/VoiceStep";
+import { useScenarios } from "../catalogue";
+import { say } from "../i18n";
+import { langProps } from "../i18n/languages";
 import { speakPrompt } from "../prompts";
 import type { UseTTS } from "../hooks/useTTS";
 import type { Deal } from "../types";
@@ -14,14 +19,10 @@ interface Props {
   onAudio: (blob: Blob) => void;
 }
 
-const EXAMPLE: Record<string, string> = {
-  hi: "जैसे: “कल से काम शुरू, 800 रुपये रोज़, हर शनिवार पेमेंट”",
-  kn: "ಉದಾಹರಣೆ: “ನಾಳೆಯಿಂದ ಕೆಲಸ, ದಿನಕ್ಕೆ 800 ರೂಪಾಯಿ, ಪ್ರತಿ ಶನಿವಾರ ಸಂಬಳ”",
-  en: "For example: “Work starts tomorrow, 800 rupees a day, paid every Saturday”",
-};
-
 export default function Speak({ deal, tts, busy, onSubmit, onAudio }: Props) {
   const { name, lang } = deal.parties.a;
+  const { scenarios } = useScenarios(lang);
+  const example = scenarios?.find((s) => s.id === deal.deal_type)?.example;
 
   return (
     <VoiceStep
@@ -31,13 +32,15 @@ export default function Speak({ deal, tts, busy, onSubmit, onAudio }: Props) {
       tts={tts}
       busy={busy}
       multiline
-      placeholder="Kal se kaam shuru, 800 rupaye roz…"
+      placeholder={example ?? ""}
       onSubmit={onSubmit}
       onAudio={onAudio}
     >
-      <p className="mt-5 text-base text-stone-500" lang={lang}>
-        {EXAMPLE[lang] ?? EXAMPLE.en}
-      </p>
+      {example && (
+        <p className="mt-5 text-base text-stone-500" {...langProps(lang)}>
+          {say(lang, "example", { text: example })}
+        </p>
+      )}
     </VoiceStep>
   );
 }

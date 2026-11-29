@@ -6,6 +6,18 @@ In production the whole thing is static: FastAPI serves this build at `/` and th
 API at `/api/*` on port 8000. In development Vite runs on 5173 and proxies
 `/api` to 8000.
 
+## Languages and scenarios
+
+- Interface strings: `src/i18n/locales/<lang>.ts` (English is the source; others fall
+  back to it key by key). `t()` is the interface language picked in the header;
+  `say(lang, …)` is what a party hears in *their* language.
+- Scenarios, terms, questions and answer buttons come from the backend
+  (`GET /api/scenarios?lang=`, `next_question.options`), never from this code.
+- Mock mode reads `src/contract/catalogue.json`, a snapshot exported by
+  `backend/scripts/export_catalogue.py`, loaded lazily so production never ships it.
+  In mock mode only construction understands a free sentence; other scenarios ask
+  every term (the real backend parses them all).
+
 ## Running it
 
 ```bash

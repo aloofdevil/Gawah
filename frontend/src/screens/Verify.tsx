@@ -3,8 +3,11 @@
 // someone who was handed a file and told "this is what you agreed to".
 
 import { useEffect, useState } from "react";
+import AppHeader from "../components/AppHeader";
 import Spinner from "../components/Spinner";
 import { getReceipt, verifyReceipt } from "../api";
+import { findField, showValue, useScenarios } from "../catalogue";
+import { useI18n } from "../i18n";
 import type { Receipt, VerifyResponse } from "../types";
 
 export default function Verify() {
@@ -12,6 +15,10 @@ export default function Verify() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { lang, t } = useI18n();
+  // Labels for the terms; the receipt itself only carries term ids and values.
+  const { scenarios } = useScenarios(lang);
+  const label = (field: string) => findField(scenarios, field)?.label ?? field.replace(/_/g, " ");
 
   // /verify?id=d_8f2a1c3b — what the QR on the sealed screen points at. Someone
   // who scans it has no file, so we fetch the deal's own receipt and check it.
@@ -48,20 +55,18 @@ export default function Verify() {
       setReceipt(uploaded);
       setResult(await verifyReceipt(uploaded));
     } catch (caught) {
-      setError((caught as Error).message || "That file is not a Gawah receipt.");
+      setError(caught instanceof SyntaxError ? t("notReceipt") : (caught as Error).message || t("notReceipt"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
-      <h1 className="text-3xl font-bold tracking-tight text-teal-800">Check a deal</h1>
-      <p className="mt-1 text-base text-stone-500">
-        {dealId
-          ? "Checking the deal this code points to against its seal."
-          : "Upload the receipt file. Gawah recomputes the seal and names anything that changed."}
-      </p>
+    <div className="min-h-screen">
+    <AppHeader verifyLink={false} />
+    <main className="mx-auto max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
+      <h1 className="text-3xl font-bold tracking-tight text-teal-800">{t("verifyTitle")}</h1>
+      <p className="mt-1 text-base text-stone-500">{dealId ? t("verifyById") : t("verifyUpload")}</p>
 
       <label
         className="mt-6 block cursor-pointer rounded-2xl border-2 border-dashed border-stone-300
@@ -70,10 +75,10 @@ export default function Verify() {
         <input type="file" accept="application/json,.json" onChange={onFile} className="hidden" />
         {busy ? (
           <span className="inline-flex items-center gap-3">
-            <Spinner /> Checking…
+            <Spinner /> {t("checking")}
           </span>
         ) : (
-          "Choose receipt file"
+          t("chooseFile")
         )}
       </label>
 
@@ -88,7 +93,7 @@ export default function Verify() {
           }`}
         >
           <h2 className="text-speak font-semibold">
-            {result.valid ? "✅ Untouched" : "❌ This has been changed"}
+            {result.valid ? t("untouched") : t("changed")}
           </h2>
           <p className="mt-2 text-base">{result.reason}</p>
 
@@ -97,15 +102,15 @@ export default function Verify() {
               <table className="w-full min-w-[20rem] text-left text-base">
                 <thead>
                   <tr className="text-sm uppercase tracking-wide text-red-700">
-                    <th className="py-1">Field</th>
-                    <th className="py-1">Sealed as</th>
-                    <th className="py-1">In this file</th>
+                    <th className="py-1 text-start">{t("colField")}</th>
+                    <th className="py-1 text-start">{t("colSealed")}</th>
+                    <th className="py-1 text-start">{t("colFile")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {result.changed_fields.map((change) => (
                     <tr key={change.field} className="border-t border-red-200">
-                      <td className="py-2 font-medium">{change.field}</td>
+                      <td className="py-2 font-medium">{label(change.field)}</td>
                       <td className="py-2">{String(change.original_value)}</td>
                       <td className="py-2 font-semibold">{String(change.receipt_value)}</td>
                     </tr>
@@ -120,14 +125,17 @@ export default function Verify() {
       {receipt && (
         <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">
-            {receipt.payload.parties.a.name} and {receipt.payload.parties.b.name} · sealed{" "}
-            {receipt.payload.sealed_at}
+            {t("verifyParties", {
+              a: receipt.payload.parties.a.name,
+              b: receipt.payload.parties.b.name,
+              at: receipt.payload.sealed_at,
+            })}
           </h3>
           <dl className="grid grid-cols-2 gap-y-2 text-base">
             {Object.entries(receipt.payload.terms).map(([field, value]) => (
               <div key={field} className="contents">
-                <dt className="text-stone-500">{field.replace(/_/g, " ")}</dt>
-                <dd className="font-medium">{String(value)}</dd>
+                <dt className="text-stone-500">{label(field)}</dt>
+                <dd className="font-medium">{showValue(findField(scenarios, field), value) || String(value)}</dd>
               </div>
             ))}
           </dl>
@@ -136,8 +144,9 @@ export default function Verify() {
       )}
 
       <a href="/" className="mt-8 inline-flex min-h-11 items-center text-base text-teal-700 underline">
-        ← Back to Gawah
+        {t("backHome")}
       </a>
     </main>
+    </div>
   );
 }

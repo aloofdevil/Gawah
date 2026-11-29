@@ -12,6 +12,8 @@ import { useRecorder } from "../hooks/useRecorder";
 import { useSTT } from "../hooks/useSTT";
 import { transcribeOnServer } from "../api";
 import { ServerSttContext } from "../speechConfig";
+import { useI18n } from "../i18n";
+import { langProps } from "../i18n/languages";
 import type { UseTTS } from "../hooks/useTTS";
 import type { Lang } from "../types";
 
@@ -48,6 +50,7 @@ export default function VoiceStep({
   children,
 }: Props) {
   const recorder = useRecorder();
+  const { t } = useI18n();
   // null until the prompt has been read out or found to have no voice. False
   // from the start would put "no voice for this language" on screen for as
   // long as the voice is reading the question aloud — on every step.
@@ -154,14 +157,12 @@ export default function VoiceStep({
 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-      <p className="mb-6 text-speak font-semibold leading-snug" lang={lang}>
+      <p className="mb-6 text-speak font-semibold leading-snug" {...langProps(lang)}>
         {prompt}
       </p>
 
       {spoken === false && (
-        <p className="mb-4 text-sm text-stone-500">
-          No voice for this language on this device — please read it out.
-        </p>
+        <p className="mb-4 text-sm text-stone-500">{t("noVoice")}</p>
       )}
 
       <div className="flex flex-col items-center gap-4">
@@ -171,7 +172,7 @@ export default function VoiceStep({
           onClick={() => void tts.speak(prompt, lang)}
           className="min-h-11 px-4 text-base text-teal-700 underline"
         >
-          Say it again
+          {t("sayAgain")}
         </button>
       </div>
 

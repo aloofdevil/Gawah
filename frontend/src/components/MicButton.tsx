@@ -1,6 +1,8 @@
 // One big target. Idle, listening, thinking — readable at arm's length.
 
 import Spinner from "./Spinner";
+import { useI18n } from "../i18n";
+import type { UiKey } from "../i18n";
 
 export type MicState = "idle" | "listening" | "thinking";
 
@@ -11,14 +13,15 @@ interface Props {
   label?: string;
 }
 
-const FACE: Record<MicState, { text: string; className: string }> = {
-  idle: { text: "Tap and speak", className: "bg-teal-700 hover:bg-teal-800" },
-  listening: { text: "Listening… tap to stop", className: "bg-red-600 animate-pulse" },
-  thinking: { text: "Thinking…", className: "bg-stone-500" },
+const FACE: Record<MicState, { text: UiKey; className: string }> = {
+  idle: { text: "micIdle", className: "bg-teal-700 hover:bg-teal-800" },
+  listening: { text: "micListening", className: "bg-red-600 animate-pulse" },
+  thinking: { text: "micThinking", className: "bg-stone-500" },
 };
 
 export default function MicButton({ state, disabled, onClick, label }: Props) {
-  const face = FACE[state];
+  const { t } = useI18n();
+  const face = { ...FACE[state], text: t(FACE[state].text) };
   return (
     <div className="flex flex-col items-center gap-3">
       <button

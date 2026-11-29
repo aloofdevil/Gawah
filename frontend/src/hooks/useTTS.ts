@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { serverTts } from "../api";
+import { LANG_CODES } from "../i18n/languages";
 import { SPEECH_LOCALE } from "../types";
 import type { Lang } from "../types";
 
@@ -12,7 +13,8 @@ export interface UseTTS {
   speak: (text: string, lang: Lang) => Promise<boolean>;
   cancel: () => void;
   speaking: boolean;
-  /** Languages with no browser voice installed — show big text for these. */
+  /** Languages with no browser voice installed — show big text for these.
+   *  Every language is listed; screens show only the ones a deal uses. */
   missingVoices: Lang[];
   /** False while the voice list is still filling, when nothing is known yet. */
   voicesSettled: boolean;
@@ -223,6 +225,8 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
     let live = true;
     const timer = window.setTimeout(() => {
       const list = currentSource()?.synth.getVoices() ?? [];
+      // The plan's three languages decide the startup probe; any other language
+      // probes lazily, the first time something is spoken in it (findVoice).
       const anyMissing = (["hi", "kn", "en"] as Lang[]).some((lang) => !pickVoice(list, lang));
       // Before saying a language has no voice, make sure the page is not just
       // stuck on the list it saw at startup.
@@ -362,7 +366,7 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   // Only reported once the list has settled — and a fresh frame has been asked —
   // because "no voice yet" and "no voice on this device" look identical at
   // first, and only one of them is worth telling anyone about.
-  const missingVoices = (["hi", "kn", "en"] as Lang[]).filter(
+  const missingVoices = LANG_CODES.filter(
     (lang) => provider === "browser" && settled && !pickVoice(voices, lang),
   );
 

@@ -2,6 +2,7 @@
 // failed request never moves the mic button out from under someone's thumb.
 
 import { useEffect } from "react";
+import { useI18n } from "../i18n";
 
 interface Props {
   message: string;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export default function Toast({ message, onDismiss, timeout = 6000 }: Props) {
+  const { t } = useI18n();
   useEffect(() => {
     if (!timeout) return;
     const timer = window.setTimeout(onDismiss, timeout);
@@ -30,7 +32,7 @@ export default function Toast({ message, onDismiss, timeout = 6000 }: Props) {
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Dismiss"
+          aria-label={t("dismiss")}
           className="-mr-1 -mt-1 rounded-lg px-2 py-1 text-xl leading-none text-stone-300"
         >
           ×

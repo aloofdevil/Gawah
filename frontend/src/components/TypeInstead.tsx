@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import Spinner from "./Spinner";
+import { useI18n } from "../i18n";
 
 interface Props {
   busy?: boolean;
@@ -28,6 +29,7 @@ export default function TypeInstead({
   onSubmit,
 }: Props) {
   const [value, setValue] = useState("");
+  const { t } = useI18n();
 
   function submit() {
     const text = value.trim();
@@ -49,11 +51,7 @@ export default function TypeInstead({
           emphasise ? "text-amber-900" : "text-stone-600"
         }`}
       >
-        {emphasise
-          ? "That did not come through — say it again, or type it here"
-          : noSpeech
-            ? "Type your answer"
-            : "Or type it instead"}
+        {emphasise ? t("typeRetry") : noSpeech ? t("typeAnswer") : t("typeInstead")}
       </p>
       {multiline ? (
         <textarea
@@ -61,6 +59,7 @@ export default function TypeInstead({
           maxLength={2000}
           value={value}
           placeholder={placeholder}
+          dir="auto"
           onChange={(event) => setValue(event.target.value)}
           className="w-full rounded-xl border border-stone-300 px-4 py-3 text-speak
                      focus:border-teal-600 focus:outline-none"
@@ -70,6 +69,7 @@ export default function TypeInstead({
           maxLength={2000}
           value={value}
           placeholder={placeholder}
+          dir="auto"
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") submit();
@@ -85,7 +85,7 @@ export default function TypeInstead({
         className="w-full rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white
                    disabled:bg-stone-300 disabled:text-stone-500"
       >
-        {busy ? <Spinner /> : "Send"}
+        {busy ? <Spinner /> : t("send")}
       </button>
     </div>
   );
