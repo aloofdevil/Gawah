@@ -1,0 +1,17 @@
+# docker compose up  ->  http://localhost:8000  (no .env needed: keyless mode)
+services:
+  gawah:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_PATH: /data/gawah.db
+    volumes:
+      - gawah-data:/data
+    restart: unless-stopped
+
+volumes:
+  gawah-data:

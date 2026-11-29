@@ -1,0 +1,14 @@
+# Keep secrets, local state and host-built artifacts out of the build context.
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/*.db-wal
+**/*.db-shm
+backend/data
+frontend/dist
+docs
