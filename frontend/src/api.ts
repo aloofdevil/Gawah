@@ -15,6 +15,7 @@ import type {
   PartyId,
   Receipt,
   ReadbackResponse,
+  Scenario,
   SealResponse,
   SttResponse,
   TermField,
@@ -84,6 +85,12 @@ export function health(): Promise<HealthResponse> {
 export function getConfig(): Promise<ConfigResponse> {
   if (USE_MOCK) return mockApi.config();
   return request<ConfigResponse>("/config");
+}
+
+/** Every scenario, its roles, terms and button labels, in `lang`. */
+export function getScenarios(lang: Lang): Promise<Scenario[]> {
+  if (USE_MOCK) return mockApi.scenarios(lang);
+  return request<Scenario[]>(`/scenarios?lang=${lang}`);
 }
 
 export function createDeal(body: CreateDealRequest): Promise<Deal> {

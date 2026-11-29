@@ -6,6 +6,10 @@
 import dealNew from "./contract/deal_new.json";
 import dealSealed from "./contract/deal_sealed.json";
 import type {
+  Scenario,
+  ScenarioField,
+  TermValue,
+  WageTerms,
   ConfigResponse,
   CreateDealRequest,
   Deal,
@@ -22,11 +26,43 @@ import type {
   VerifyResponse,
   YesNo,
   YesNoResponse,
+  WageField,
 } from "./types";
-import { REQUIRED_FIELDS } from "./types";
 import { ApiError } from "./errors";
 
 const LATENCY_MS = 350;
+
+// ---- scenario catalogue --------------------------------------------------------
+//
+// contract/catalogue.json is exported from the backend (backend/scripts/
+// export_catalogue.py): every scenario, field, option label and question, in
+// every language. It is loaded lazily so a production build never ships it.
+
+interface Catalogue {
+  scenarios: Record<string, Scenario[]>;
+  questions: Record<string, Record<string, string>>;
+  groups: Record<string, string[][]>;
+  readback: Record<string, { head: string; line: string }>;
+}
+
+let catalogue: Catalogue | null = null;
+let loading: Promise<Catalogue> | null = null;
+
+export function loadCatalogue(): Promise<Catalogue> {
+  loading ??= import("./contract/catalogue.json").then((mod) => {
+    catalogue = (mod.default ?? mod) as unknown as Catalogue;
+    return catalogue;
+  });
+  return loading;
+}
+
+function scenarioFor(id: string, lang: Lang): Scenario | null {
+  return catalogue?.scenarios[lang]?.find((s) => s.id === id) ?? null;
+}
+
+function fieldFor(deal: Deal, field: string, lang: Lang): ScenarioField | null {
+  return scenarioFor(deal.deal_type, lang)?.fields.find((f) => f.id === field) ?? null;
+}
 
 function delay<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), LATENCY_MS));
@@ -121,7 +157,7 @@ function toAsciiDigits(text: string): string {
   });
 }
 
-const UNIT_WORDS: Array<[RegExp, Terms["unit"]]> = [
+const UNIT_WORDS: Array<[RegExp, WageTerms["unit"]]> = [
   [/\b(roz|rozana|rozaana|din|daily|days?)\b|रोज|दिन|ದಿನ/i, "day"],
   [/\b(hafta|hafte|haftaa|saptah|weekly|weeks?)\b|हफ्त|हफ़्त|सप्ताह|ವಾರ/i, "week"],
   [/\b(mahina|mahine|maheena|monthly|months?)\b|महीन|महिन|माह|ತಿಂಗಳ/i, "month"],
@@ -185,7 +221,7 @@ export function detectYesNo(transcript: string): YesNo {
   return "unclear";
 }
 
-function matchUnit(text: string): Terms["unit"] {
+function matchUnit(text: string): WageTerms["unit"] {
   for (const [re, unit] of UNIT_WORDS) if (re.test(text)) return unit;
   return null;
 }
@@ -198,7 +234,7 @@ function matchDay(text: string): string | null {
 const FOOD_RE = /khana|ಊಟ|खाना|भोजन|food|meals?/i;
 const HOURS_RE = /ghante|ghanta|ಗಂಟೆ|घंट|hours?/i;
 
-function parseField(field: TermField, text: string): unknown {
+function parseField(field: WageField, text: string): unknown {
   switch (field) {
     case "rate":
     case "work_hours":
@@ -240,16 +276,63 @@ function parseField(field: TermField, text: string): unknown {
   }
 }
 
+/**
+ * Other scenarios, answering one question: good enough to click through every
+ * screen. A tapped option sends its own label, so labels match exactly; numbers
+ * and yes/no reuse the helpers above. Free sentences are left to the real
+ * backend — in mock mode every term of these scenarios is asked.
+ */
+function parseByKind(spec: ScenarioField, text: string): TermValue {
+  const exact = spec.options.find((o) => o.label.trim() === text.trim());
+  if (exact) return exact.value;
+  switch (spec.kind) {
+    case "money":
+    case "count":
+    case "hours": {
+      const n = parseNumber(text);
+      if (n !== null) return n;
+      return spec.options.some((o) => o.value === 0) && detectYesNo(text) === "no" ? 0 : null;
+    }
+    case "bool": {
+      const yn = detectYesNo(text);
+      return yn === "unclear" ? null : yn === "yes";
+    }
+    default: {
+      const hit = spec.options.filter((o) => text.toLowerCase().includes(o.label.toLowerCase()));
+      return hit.length === 1 ? hit[0].value : null;
+    }
+  }
+}
+
 /** Mock of RuleExtractor.extract — returns only the fields it actually heard. */
 function extract(
   transcript: string,
   _mode: UtteranceMode,
   expectedField: TermField | null,
+  deal?: Deal,
+  fields: TermField[] = expectedField ? [expectedField] : [],
 ): Partial<Terms> {
   const heard: Record<string, unknown> = {};
 
+  if (deal && deal.deal_type !== "wage") {
+    for (const field of fields) {
+      const spec = fieldFor(deal, field, deal.parties.a.lang);
+      const value = spec ? parseByKind(spec, transcript) : null;
+      if (value !== null) heard[field] = value;
+    }
+    return heard as Partial<Terms>;
+  }
+
+  if (expectedField && fields.length > 1) {
+    for (const field of fields) {
+      const value = parseField(field as WageField, transcript);
+      if (value !== null) heard[field] = value;
+    }
+    return heard as Partial<Terms>;
+  }
+
   if (expectedField) {
-    const value = parseField(expectedField, transcript);
+    const value = parseField(expectedField as WageField, transcript);
     if (value !== null) heard[expectedField] = value;
     return heard as Partial<Terms>;
   }
@@ -271,7 +354,7 @@ function extract(
 
 // ---- templates (mock of P2's templates.py) -----------------------------------
 
-const QUESTIONS: Record<TermField, Record<Lang, string>> = {
+const QUESTIONS: Record<WageField, Partial<Record<Lang, string>>> = {
   rate: {
     hi: "मज़दूरी कितनी तय हुई है?",
     kn: "ಸಂಬಳ ಎಷ್ಟು ಅಂತ ಆಗಿದೆ?",
@@ -309,7 +392,7 @@ const QUESTIONS: Record<TermField, Record<Lang, string>> = {
   },
 };
 
-const DAY_NAME: Record<string, Record<Lang, string>> = {
+const DAY_NAME: Record<string, Partial<Record<Lang, string>>> = {
   monday: { hi: "सोमवार", kn: "ಸೋಮವಾರ", en: "Monday" },
   tuesday: { hi: "मंगलवार", kn: "ಮಂಗಳವಾರ", en: "Tuesday" },
   wednesday: { hi: "बुधवार", kn: "ಬುಧವಾರ", en: "Wednesday" },
@@ -321,7 +404,7 @@ const DAY_NAME: Record<string, Record<Lang, string>> = {
   tomorrow: { hi: "कल", kn: "ನಾಳೆ", en: "tomorrow" },
 };
 
-const UNIT_NAME: Record<string, Record<Lang, string>> = {
+const UNIT_NAME: Record<string, Partial<Record<Lang, string>>> = {
   day: { hi: "रोज़", kn: "ದಿನಕ್ಕೆ", en: "per day" },
   week: { hi: "हफ़्ते", kn: "ವಾರಕ್ಕೆ", en: "per week" },
   month: { hi: "महीने", kn: "ತಿಂಗಳಿಗೆ", en: "per month" },
@@ -329,11 +412,12 @@ const UNIT_NAME: Record<string, Record<Lang, string>> = {
 
 /** Template-based readback. No translation API, no AI — contract rule 2.6.7. */
 export function summary(deal: Deal, lang: Lang): string {
-  const t = deal.terms;
+  if (deal.deal_type !== "wage" || !["hi", "kn", "en"].includes(lang)) return genericSummary(deal, lang);
+  const t = deal.terms as unknown as WageTerms;
   const a = deal.parties.a.name;
   const b = deal.parties.b.name;
   const start = t.start_date ? (DAY_NAME[t.start_date]?.[lang] ?? t.start_date) : "";
-  const unit = t.unit ? UNIT_NAME[t.unit][lang] : "";
+  const unit = t.unit ? (UNIT_NAME[t.unit][lang] ?? "") : "";
   const payDay = t.pay_schedule?.startsWith("weekly_")
     ? (DAY_NAME[t.pay_schedule.replace("weekly_", "")]?.[lang] ?? "")
     : "";
@@ -391,15 +475,61 @@ export function summary(deal: Deal, lang: Lang): string {
   ].join(" ");
 }
 
+/** Mock of templates.generic_summary: heading, then "label: value." per term. */
+function genericSummary(deal: Deal, lang: Lang): string {
+  const scenario = scenarioFor(deal.deal_type, lang);
+  const words = catalogue?.readback[lang];
+  if (!scenario || !words) return JSON.stringify(deal.terms);
+  const { a, b } = deal.parties;
+  const head = words.head
+    .replace("{scenario}", scenario.name)
+    .replace("{a}", a.name)
+    .replace("{role_a}", scenario.roles.a.label)
+    .replace("{b}", b.name)
+    .replace("{role_b}", scenario.roles.b.label);
+  const lines = scenario.fields
+    .filter((f) => deal.terms[f.id] !== null && deal.terms[f.id] !== undefined)
+    .map((f) => {
+      const value = deal.terms[f.id];
+      const shown = f.options.find((o) => o.value === value)?.label ?? String(value);
+      return words.line.replace("{label}", f.label).replace("{value}", shown);
+    });
+  return [head, ...lines].join(" ");
+}
+
+/** Mock of Scenario.group_for: the terms one question about `field` covers. */
+function groupFor(deal: Deal, field: string): string[] {
+  const missing = Object.keys(deal.terms).filter((f) => deal.terms[f] === null);
+  return (
+    catalogue?.groups[deal.deal_type]?.find(
+      (g) => g[0] === field && g.every((f) => missing.includes(f)),
+    ) ?? [field]
+  );
+}
+
 /** Mock of gaps.next_question — always asked in Party A's language. */
 export function nextQuestion(deal: Deal): NextQuestion | null {
   const lang = deal.parties.a.lang;
-  for (const field of REQUIRED_FIELDS) {
-    if (deal.terms[field] === null) {
-      return { field, text: QUESTIONS[field][lang], lang };
-    }
-  }
-  return null;
+  const order = Object.keys(deal.terms);
+  const missing = order.filter((field) => deal.terms[field] === null);
+  if (missing.length === 0) return null;
+  const field = missing[0];
+  const group = groupFor(deal, field);
+  const key = group.join("_");
+  const text =
+    catalogue?.questions[lang]?.[group.length > 1 ? key : field] ??
+    QUESTIONS[field as WageField]?.[lang] ??
+    QUESTIONS[field as WageField]?.en ??
+    field;
+  const spec = fieldFor(deal, field, lang);
+  return {
+    field,
+    fields: group,
+    text,
+    lang,
+    kind: spec?.kind,
+    options: group.length > 1 ? [] : (spec?.options ?? []),
+  };
 }
 
 // ---- mock endpoints ----------------------------------------------------------
@@ -410,16 +540,27 @@ export const mockApi = {
   config: (): Promise<ConfigResponse> =>
     delay({ stt: "browser", tts: "browser", extractor: "rules" }),
 
-  createDeal(body: CreateDealRequest): Promise<Deal> {
+  async createDeal(body: CreateDealRequest): Promise<Deal> {
+    const cat = await loadCatalogue();
+    const type = body.deal_type ?? "wage";
+    const scenario = cat.scenarios.en.find((s) => s.id === type);
+    if (!scenario) throw new ApiError(422, `deal_type: unknown deal_type: ${type}`);
     const deal = clone(dealNew) as Deal;
     deal.id = newId();
     deal.created_at = now();
+    deal.deal_type = type;
     deal.parties = {
-      a: { name: body.name_a, lang: body.lang_a, role: "employer" },
-      b: { name: body.name_b, lang: body.lang_b, role: "worker" },
+      a: { name: body.name_a, lang: body.lang_a, role: scenario.roles.a.id },
+      b: { name: body.name_b, lang: body.lang_b, role: scenario.roles.b.id },
     };
+    deal.terms = Object.fromEntries(scenario.fields.map((f) => [f.id, null]));
     deals.set(deal.id, deal);
     return delay(clone(deal));
+  },
+
+  async scenarios(lang: Lang): Promise<Scenario[]> {
+    const cat = await loadCatalogue();
+    return delay(clone(cat.scenarios[lang] ?? cat.scenarios.en));
   },
 
   getDeal(id: string): Promise<Deal> {
@@ -446,7 +587,7 @@ export const mockApi = {
     return delay({ result, deal: clone(deal) });
   },
 
-  utterance(
+  async utterance(
     id: string,
     party: PartyId,
     transcript: string,
@@ -467,7 +608,9 @@ export const mockApi = {
       at: now(),
     });
 
-    const heard = extract(transcript, mode, expectedField);
+    await loadCatalogue();
+    const asked = expectedField ? groupFor(deal, expectedField) : [];
+    const heard = extract(transcript, mode, expectedField, deal, asked);
     const terms = deal.terms as unknown as Record<string, unknown>;
     for (const [field, value] of Object.entries(heard)) {
       // initial/answer fill nulls only; correction overwrites.
@@ -482,7 +625,8 @@ export const mockApi = {
     return delay({ deal: clone(deal), next_question: question });
   },
 
-  readback(id: string, party: PartyId): Promise<ReadbackResponse> {
+  async readback(id: string, party: PartyId): Promise<ReadbackResponse> {
+    await loadCatalogue();
     const deal = deals.get(id);
     if (!deal) return Promise.reject(new ApiError(404, "deal not found"));
     const lang = deal.parties[party].lang;

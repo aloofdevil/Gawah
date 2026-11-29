@@ -5,6 +5,8 @@
 import { useEffect, useState } from "react";
 import Spinner from "../components/Spinner";
 import type { UseTTS } from "../hooks/useTTS";
+import { useI18n } from "../i18n";
+import { langProps } from "../i18n/languages";
 import type { Deal, PartyId, ReadbackResponse } from "../types";
 
 interface Props {
@@ -18,6 +20,7 @@ interface Props {
 export default function Readback({ deal, party, readback, tts, onDone }: Props) {
   const { name } = deal.parties[party];
   const [spoken, setSpoken] = useState<boolean | null>(null);
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!readback) return;
@@ -35,22 +38,22 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
   return (
     <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
       <h2 className="mb-4 text-base font-semibold uppercase tracking-wide text-stone-500">
-        Read back to {name}
+        {t("readbackTo", { name })}
       </h2>
 
       {readback ? (
-        <p className="text-speak leading-relaxed" lang={readback.lang}>
+        <p className="text-speak leading-relaxed" {...langProps(readback.lang)}>
           {readback.text}
         </p>
       ) : (
         <p className="flex items-center gap-3 text-lg text-stone-500">
-          <Spinner /> Putting the deal into {name}’s language…
+          <Spinner /> {t("readbackLoading", { name })}
         </p>
       )}
 
       {spoken === false && (
         <p className="mt-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          No voice for this language on this device — please read it out to {name}.
+          {t("noVoiceFor", { name })}
         </p>
       )}
 
@@ -62,7 +65,7 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
           className="w-full rounded-2xl border border-teal-700 px-6 py-4 text-lg text-teal-800
                      disabled:border-stone-300 disabled:text-stone-400"
         >
-          Say it again
+          {t("sayAgain")}
         </button>
         <button
           type="button"
@@ -71,7 +74,7 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
           className="w-full rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white
                      disabled:bg-stone-300"
         >
-          {name} has heard it
+          {t("hasHeard", { name })}
         </button>
       </div>
     </section>

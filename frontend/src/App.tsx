@@ -15,7 +15,11 @@ import {
   sendUtterance,
   uploadAudio,
 } from "./api";
+import AppHeader from "./components/AppHeader";
 import Progress from "./components/Progress";
+import ScenarioNav from "./components/ScenarioNav";
+import { findField, showValue, useScenarios } from "./catalogue";
+import { useI18n } from "./i18n";
 import ProviderBanner from "./components/ProviderBanner";
 import Spinner from "./components/Spinner";
 import Toast from "./components/Toast";
@@ -43,6 +47,7 @@ import type {
   Deal,
   PartyId,
   ReadbackResponse,
+  Scenario,
 } from "./types";
 
 /**
@@ -74,6 +79,27 @@ function forgetDeal() {
   window.history.replaceState(null, "", url.toString());
 }
 
+/** The scenario picked in the menu, remembered for this tab. */
+const SCENARIO_KEY = "gawah.scenario";
+
+function rememberedScenario(): string {
+  const fromUrl = new URLSearchParams(window.location.search).get("scenario");
+  if (fromUrl) return fromUrl;
+  try {
+    return window.sessionStorage.getItem(SCENARIO_KEY) ?? "wage";
+  } catch {
+    return "wage";
+  }
+}
+
+function rememberScenario(id: string) {
+  try {
+    window.sessionStorage.setItem(SCENARIO_KEY, id);
+  } catch {
+    // only this visit
+  }
+}
+
 function dealInProgress(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("deal");
   if (fromUrl) return fromUrl;
@@ -92,6 +118,16 @@ export default function App() {
 
   const tts = useTTS(config?.tts ?? "browser");
   const { step, deal, question, busy } = state;
+  const { lang: uiLang, t } = useI18n();
+  const catalogue = useScenarios(uiLang);
+  const [picked, setPicked] = useState<string>(rememberedScenario);
+  /** A scenario chosen while a deal is open: asks before leaving the deal. */
+  const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
+  // While a deal exists, its own type is the active scenario.
+  const activeId = deal?.deal_type ?? picked;
+  const activeScenario: Scenario | null =
+    catalogue.scenarios?.find((s) => s.id === activeId) ?? catalogue.scenarios?.[0] ?? null;
+  const pendingScenario = catalogue.scenarios?.find((s) => s.id === pendingSwitch) ?? null;
 
   useEffect(() => {
     setSttSupported(
@@ -268,41 +304,98 @@ export default function App() {
     dispatch({ type: "RESET" });
   }, []);
 
+  const pickScenario = useCallback(
+    (id: string) => {
+      if (deal && step !== "SETUP" && id !== deal.deal_type) {
+        setPendingSwitch(id);
+        return;
+      }
+      setPicked(id);
+      rememberScenario(id);
+    },
+    [deal, step],
+  );
+
+  const confirmSwitch = useCallback(() => {
+    if (!pendingSwitch) return;
+    tts.cancel();
+    setPicked(pendingSwitch);
+    rememberScenario(pendingSwitch);
+    setPendingSwitch(null);
+    restart();
+  }, [pendingSwitch, restart, tts]);
+
   const party = partyForStep(step);
   const showButtons = state.unclearTries >= MAX_UNCLEAR_TRIES;
   const unclear = state.unclearTries > 0;
 
   return (
     <ServerSttContext.Provider value={config?.stt === "sarvam"}>
-    <main className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6 sm:px-5 sm:pt-8">
-      <header className="mb-5">
-        <h1 className="text-3xl font-bold tracking-tight text-teal-800">Gawah</h1>
-        <p className="text-base text-stone-500">
-          A deal anyone can speak, and nobody can quietly change.
-        </p>
+    <div className="min-h-screen">
+    <AppHeader />
+    <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5 lg:grid lg:grid-cols-[18rem_minmax(0,36rem)] lg:gap-10">
+      <ScenarioNav
+        scenarios={catalogue.scenarios}
+        failed={catalogue.failed}
+        active={activeId}
+        onPick={pickScenario}
+      />
+    <main className="w-full pb-32 pt-4 lg:pt-0">
+      <div className="mb-5">
+        <p className="text-base text-stone-500 md:hidden">{t("tagline")}</p>
         <ProviderBanner
           config={config}
           sttSupported={sttSupported}
-          missingVoices={tts.missingVoices}
+          missingVoices={tts.missingVoices.filter((lang) =>
+            // Only the languages this deal uses; before a deal, the default three.
+            deal ? lang === deal.parties.a.lang || lang === deal.parties.b.lang : ["hi", "kn", "en"].includes(lang),
+          )}
         />
-      </header>
+      </div>
+
+      {pendingScenario && (
+        <section
+          role="alertdialog"
+          aria-labelledby="switch-title"
+          className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-5"
+        >
+          <h2 id="switch-title" className="text-lg font-semibold text-amber-950">
+            {t("switchTitle", { name: pendingScenario.name })}
+          </h2>
+          <p className="mt-1 text-base text-amber-900">{t("switchBody")}</p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={confirmSwitch}
+              className="min-h-12 rounded-2xl bg-amber-700 px-4 text-base font-semibold text-white"
+            >
+              {t("switchConfirm")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingSwitch(null)}
+              className="min-h-12 rounded-2xl border border-amber-700 px-4 text-base text-amber-900"
+            >
+              {t("switchCancel")}
+            </button>
+          </div>
+        </section>
+      )}
 
       <Progress step={step} />
 
-      {step === "SETUP" && <Setup busy={busy} onStart={start} />}
+      {step === "SETUP" && <Setup busy={busy} scenario={activeScenario} onStart={start} />}
 
       {step === "STOPPED" && (
         <section className="rounded-2xl border border-stone-200 bg-white p-6">
-          <h2 className="text-speak font-semibold">Deal stopped</h2>
-          <p className="mt-2 text-lg text-stone-600">
-            Someone said no. Nothing has been recorded as agreed.
-          </p>
+          <h2 className="text-speak font-semibold">{t("dealStopped")}</h2>
+          <p className="mt-2 text-lg text-stone-600">{t("dealStoppedBody")}</p>
           <button
             type="button"
             onClick={() => restart()}
             className="mt-6 w-full rounded-2xl bg-stone-800 px-6 py-4 text-lg text-white"
           >
-            Start again
+            {t("startAgain")}
           </button>
         </section>
       )}
@@ -376,11 +469,9 @@ export default function App() {
           <Sealed deal={deal} onRestart={() => restart()} />
         ) : (
           <section className="rounded-2xl border border-stone-200 bg-white p-6">
-            <h2 className="text-speak font-semibold">Both said yes</h2>
+            <h2 className="text-speak font-semibold">{t("bothSaidYes")}</h2>
             <p className="mt-2 text-lg text-stone-600">
-              {deal.parties.a.name} and {deal.parties.b.name} have each heard the whole
-              deal and agreed. Sealing fixes it in place — after this, nothing can be
-              changed without the check failing.
+              {t("bothSaidYesBody", { a: deal.parties.a.name, b: deal.parties.b.name })}
             </p>
             <button
               type="button"
@@ -391,16 +482,16 @@ export default function App() {
             >
               {busy ? (
                 <span className="inline-flex items-center gap-3">
-                  <Spinner /> Sealing…
+                  <Spinner /> {t("sealing")}
                 </span>
               ) : (
-                "Seal the deal"
+                t("sealDeal")
               )}
             </button>
           </section>
         ))}
 
-      {deal && step !== "SETUP" && <TermsTable deal={deal} />}
+      {deal && step !== "SETUP" && <TermsTable deal={deal} scenarios={catalogue.scenarios} />}
 
       {deal && step !== "SETUP" && step !== "SEALED" && (
         <button
@@ -411,7 +502,7 @@ export default function App() {
           }}
           className="mt-6 min-h-11 w-full py-2 text-center text-base text-stone-400 underline"
         >
-          Start this deal over
+          {t("startOver")}
         </button>
       )}
 
@@ -422,25 +513,34 @@ export default function App() {
         />
       )}
     </main>
+    </div>
+    </div>
     </ServerSttContext.Provider>
   );
 }
 
-function TermsTable({ deal }: { deal: Deal }) {
+/** Every term of the deal so far, labelled in the interface language. */
+function TermsTable({ deal, scenarios }: { deal: Deal; scenarios: Scenario[] | null }) {
+  const { t } = useI18n();
+  const scenario = scenarios?.find((s) => s.id === deal.deal_type);
   return (
     <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5">
       <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">
-        Terms so far · {deal.status}
+        {scenario ? `${scenario.icon} ${scenario.name} · ` : ""}
+        {t("termsSoFar")} · {t(`status_${deal.status}`)}
       </h3>
-      <dl className="grid grid-cols-2 gap-y-2 text-base">
-        {Object.entries(deal.terms).map(([field, value]) => (
-          <div key={field} className="contents">
-            <dt className="text-stone-500">{field.replace(/_/g, " ")}</dt>
-            <dd className={value === null ? "text-stone-400" : "font-medium"}>
-              {value === null ? "not said yet" : String(value)}
-            </dd>
-          </div>
-        ))}
+      <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2 text-base">
+        {Object.entries(deal.terms).map(([field, value]) => {
+          const spec = scenario?.fields.find((f) => f.id === field) ?? findField(scenarios, field);
+          return (
+            <div key={field} className="contents">
+              <dt className="text-stone-500">{spec?.label ?? field.replace(/_/g, " ")}</dt>
+              <dd className={value === null ? "text-stone-400" : "font-medium"}>
+                {value === null ? t("notSaidYet") : `${showValue(spec, value)}`}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     </section>
   );

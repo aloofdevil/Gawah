@@ -5,9 +5,11 @@ import "./index.css";
 import App from "./App";
 import Verify from "./screens/Verify";
 import Check from "./screens/Check";
+import I18nProvider from "./i18n/I18nProvider";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <I18nProvider>
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<App />} />
@@ -15,5 +17,6 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/check" element={<Check />} />
       </Routes>
     </BrowserRouter>
+    </I18nProvider>
   </StrictMode>,
 );

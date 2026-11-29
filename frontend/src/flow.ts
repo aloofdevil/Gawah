@@ -7,6 +7,7 @@
 // A "no" at consent stops the deal. A "no" at confirm sends us to CORRECTION,
 // which resets both confirmations and replays the readback to both parties.
 
+import type { UiKey } from "./i18n";
 import type { Deal, NextQuestion, PartyId, Seal, TermField, YesNo } from "./types";
 
 export type Step =
@@ -237,19 +238,20 @@ export const PROGRESS_STEPS: Step[] = [
   "SEALED",
 ];
 
-export const STEP_LABEL: Record<Step, string> = {
-  SETUP: "Setup",
-  CONSENT_A: "Consent",
-  CONSENT_B: "Consent",
-  SPEAK: "Speak the deal",
-  CLARIFY: "Questions",
-  READBACK_A: "Read back",
-  CONFIRM_A: "Confirm",
-  READBACK_B: "Read back",
-  CONFIRM_B: "Confirm",
-  CORRECTION: "Correction",
-  SEALED: "Sealed",
-  STOPPED: "Stopped",
+/** Translation key of each step's name (i18n/locales). */
+export const STEP_LABEL: Record<Step, UiKey> = {
+  SETUP: "stepSetup",
+  CONSENT_A: "stepConsent",
+  CONSENT_B: "stepConsent",
+  SPEAK: "stepSpeak",
+  CLARIFY: "stepQuestions",
+  READBACK_A: "stepReadback",
+  CONFIRM_A: "stepConfirm",
+  READBACK_B: "stepReadback",
+  CONFIRM_B: "stepConfirm",
+  CORRECTION: "stepCorrection",
+  SEALED: "stepSealed",
+  STOPPED: "stepStopped",
 };
 
 export function progressIndex(step: Step): number {

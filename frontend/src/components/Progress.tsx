@@ -3,8 +3,10 @@
 
 import { progressIndex, PROGRESS_STEPS, STEP_LABEL } from "../flow";
 import type { Step } from "../flow";
+import { useI18n } from "../i18n";
 
 export default function Progress({ step }: { step: Step }) {
+  const { t } = useI18n();
   const index = progressIndex(step);
   const total = PROGRESS_STEPS.length - 1;
   const percent = Math.round((index / total) * 100);
@@ -18,7 +20,7 @@ export default function Progress({ step }: { step: Step }) {
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Deal progress"
+        aria-label={t("progressLabel")}
       >
         <div
           className={`h-full rounded-full transition-all duration-300 ${
@@ -28,10 +30,10 @@ export default function Progress({ step }: { step: Step }) {
         />
       </div>
       <p className="mt-1 flex justify-between text-sm text-stone-500">
-        <span>{STEP_LABEL[step]}</span>
+        <span>{t(STEP_LABEL[step])}</span>
         {step !== "STOPPED" && (
           <span>
-            {correcting ? "fixing a term" : `step ${index + 1} of ${total + 1}`}
+            {correcting ? t("fixingTerm") : t("stepOf", { i: index + 1, n: total + 1 })}
           </span>
         )}
       </p>

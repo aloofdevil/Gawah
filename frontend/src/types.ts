@@ -1,23 +1,14 @@
-// Mirrors the Deal object in the build plan (Part 2.4). Do not change without
-// posting CONTRACT CHANGE in the group first.
+// Mirrors the Deal object in the build plan (Part 2.4), generalised to scenarios:
+// `deal_type` names the scenario and `terms` holds that scenario's terms.
+// Languages live in i18n/languages.ts (one list for the whole app).
 
-export type Lang = "hi" | "kn" | "en";
-export type SpeechLocale = "hi-IN" | "kn-IN" | "en-IN";
-
-export const SPEECH_LOCALE: Record<Lang, SpeechLocale> = {
-  hi: "hi-IN",
-  kn: "kn-IN",
-  en: "en-IN",
-};
-
-export const LANG_LABEL: Record<Lang, string> = {
-  hi: "हिंदी (Hindi)",
-  kn: "ಕನ್ನಡ (Kannada)",
-  en: "English",
-};
+export type { Lang } from "./i18n/languages";
+export { LANG_LABEL, SPEECH_LOCALE } from "./i18n/languages";
+import type { Lang } from "./i18n/languages";
 
 export type PartyId = "a" | "b";
-export type Role = "employer" | "worker";
+/** A scenario's role id: employer, worker, doctor, patient, ... */
+export type Role = string;
 export type DealStatus = "drafting" | "confirming" | "sealed";
 
 export type Unit = "day" | "week" | "month";
@@ -50,8 +41,14 @@ export interface Party {
   role: Role;
 }
 
-/** null always and only means "not said yet". */
-export interface Terms {
+/** One term's value. null always and only means "not said yet". */
+export type TermValue = number | boolean | string | null;
+
+/** Any scenario's terms, keyed by term id, in question order. */
+export type Terms = Record<string, TermValue>;
+
+/** Construction ("wage") terms, exactly as in contract 2.4. */
+export interface WageTerms {
   rate: number | null;
   unit: Unit | null;
   pay_schedule: PaySchedule | null;
@@ -72,7 +69,9 @@ export const REQUIRED_FIELDS = [
   "start_date",
 ] as const;
 
-export type TermField = (typeof REQUIRED_FIELDS)[number];
+/** Construction's term ids. Other scenarios' ids come from the catalogue. */
+export type WageField = (typeof REQUIRED_FIELDS)[number];
+export type TermField = string;
 
 export type UtteranceMode = "initial" | "answer" | "correction";
 
@@ -92,7 +91,7 @@ export interface Seal {
 
 export interface Deal {
   id: string;
-  deal_type: "wage";
+  deal_type: string;
   status: DealStatus;
   parties: Record<PartyId, Party>;
   terms: Terms;
@@ -121,6 +120,8 @@ export interface CreateDealRequest {
   lang_a: Lang;
   name_b: string;
   lang_b: Lang;
+  /** Scenario id; the backend defaults to "wage" (construction). */
+  deal_type?: string;
 }
 
 export type YesNo = "yes" | "no" | "unclear";
@@ -130,10 +131,41 @@ export interface YesNoResponse {
   deal: Deal;
 }
 
+export type TermKind = "money" | "count" | "hours" | "bool" | "choice" | "day" | "unit" | "schedule";
+
+/** A fixed answer shown as a button. Its label is sent as the transcript. */
+export interface TermOption {
+  value: TermValue;
+  label: string;
+}
+
 export interface NextQuestion {
   field: TermField;
+  /** Every term this one question covers (rate + unit are asked together). */
+  fields?: TermField[];
   text: string;
   lang: Lang;
+  kind?: TermKind;
+  options?: TermOption[];
+}
+
+// ---- scenario catalogue (GET /api/scenarios?lang=) -----------------------------
+
+export interface ScenarioField {
+  id: TermField;
+  kind: TermKind;
+  label: string;
+  options: TermOption[];
+}
+
+export interface Scenario {
+  id: string;
+  icon: string;
+  name: string;
+  description: string;
+  example: string;
+  roles: Record<PartyId, { id: Role; label: string }>;
+  fields: ScenarioField[];
 }
 
 export interface UtteranceRequest {
