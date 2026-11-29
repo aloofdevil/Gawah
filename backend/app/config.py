@@ -16,6 +16,8 @@ from typing import Literal
 from slowapi import Limiter
 from starlette.requests import Request
 
+from app import i18n
+
 # Upstream services. Model names are overridable so a retired model never needs a code change.
 SARVAM_BASE_URL = "https://api.sarvam.ai"
 SARVAM_TIMEOUT_S = 15.0
@@ -25,7 +27,10 @@ GEMINI_TIMEOUT_S = 5.0  # plan: any error or 5 s timeout -> rule extractor
 # Abuse protection for the endpoints that cost money or CPU (plan P3 Sat 8-9).
 RATE_LIMIT = "30/minute"
 
-LANG_LOCALE: dict[str, str] = {"hi": "hi-IN", "kn": "kn-IN", "en": "en-IN"}
+# Speech locales, from the language registry (app/i18n). Sarvam is asked only for the
+# languages it supports; the rest stay on the browser's voice.
+LANG_LOCALE: dict[str, str] = {lang.code: lang.locale for lang in i18n.LANGUAGES}
+SARVAM_LANGS: frozenset[str] = frozenset(lang.code for lang in i18n.LANGUAGES if lang.sarvam)
 
 
 def _env(name: str) -> str:

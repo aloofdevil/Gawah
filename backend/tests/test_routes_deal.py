@@ -56,7 +56,7 @@ def test_missing_deal_is_404(client, path):
 
 
 def test_bad_create_is_rejected(client):
-    for name_a, lang_a in [(" ", "hi"), ("S", "ta"), ("S" * 41, "hi")]:
+    for name_a, lang_a in [(" ", "hi"), ("S", "xx"), ("S" * 41, "hi")]:
         body = {"name_a": name_a, "lang_a": lang_a, "name_b": "R", "lang_b": "kn"}
         assert client.post("/api/deals", json=body).status_code == 422
 

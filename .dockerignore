@@ -12,3 +12,4 @@
 backend/data
 frontend/dist
 docs
+**/.venv
