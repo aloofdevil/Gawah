@@ -832,6 +832,12 @@ try {
   await new Promise((done) => setTimeout(done, 1200));
   await page.evaluate(DRIVER);
   await page.evaluate('window.__g.wait(() => window.__g.text().includes("Device check"))');
+  // Each language says "checking…" until the voice list settles (2.5 s, then a
+  // fresh frame if one is missing). Read before that and the voice check below
+  // compares this device with a page that has not decided yet.
+  await page.evaluate(
+    'window.__g.wait(() => !window.__g.text().includes("checking…"), 10000).then(() => true, () => false)',
+  );
   const checkScreen = await page.evaluate("window.__g.text()");
   await layout("/check");
   expect("/check loads", checkScreen.includes("Device check"));
