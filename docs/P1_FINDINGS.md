@@ -112,6 +112,31 @@ a destroyed context is retried; eight runs out of eight since.
 
 ---
 
+## 0c. Live link: questions cut short, only the last word heard — fixed
+
+Reported on https://gawah.onrender.com: a question would start, then Chrome
+said only its last word, or stopped part-way. Cause, in `useTTS.ts`: moving to
+the next question calls `cancel()` twice (the old screen closing, then
+`speak()` itself) and queued the new question in the same instant. Chrome's
+Google voices (the Hindi one, and the "Google" English ones) apply `cancel()`
+asynchronously, so it landed on the new question's beginning. They also stop on
+their own about 15 s into one utterance, which a long readback reaches.
+
+Fixed: speech waits 250 ms after any cancel before starting; a `speak()`
+overtaken by a newer one while it waited gives up instead of talking late;
+long text is spoken a sentence at a time (split only where a voice pauses
+anyway, so `8.5` and `₹800` stay whole; short questions stay one utterance);
+and utterances are held until they end, so Chrome cannot collect one
+mid-sentence. The smoke fake voice now behaves like Chrome's (anything queued
+within 200 ms of a cancel counts as clipped) and the voice walk fails on any
+clipped line: it failed before the fix and passes after. In real Chrome, the
+readback check now requires every word handed over, every piece to `end`.
+
+Still worth a person's ear: one spoken run on the live link, on a laptop and on
+a phone.
+
+---
+
 ## 1. A spoken zero leaves a required field unanswered — `extract/rules.py:260`
 
 **Severity: it can stall a deal.** `late_penalty_per_day` is a required field, so

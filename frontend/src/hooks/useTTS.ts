@@ -133,6 +133,63 @@ function probeFreshFrame(): Promise<void> {
   return probing;
 }
 
+// ---- speaking without being cut short -----------------------------------------
+//
+// Reported on the live link: a question would start, then Chrome said only its
+// last word, or stopped part-way. Two Chrome behaviours, both with its Google
+// voices (the Hindi one, and the "Google" English ones):
+//
+// 1. cancel() is asynchronous for them. Moving to the next question cancels
+//    twice (the old screen closing, then speak() itself) and queued the new
+//    question in the same instant, so the cancel landed on its beginning.
+//    Now speech waits AFTER_CANCEL_MS after any cancel before it starts.
+// 2. They stop on their own about 15 s into one utterance, which a readback
+//    reaches. Now long text is spoken a sentence at a time.
+//
+// And a speak() that a newer cancel() has overtaken while it waited must not
+// start talking afterwards: `generation` counts cancels, and a call that sees
+// it change gives up quietly.
+
+const AFTER_CANCEL_MS = 250;
+const MAX_PIECE = 160;
+let generation = 0;
+let lastCancel = 0;
+/** Utterances Chrome is speaking. Held so they are not collected mid-sentence. */
+const inFlight = new Set<SpeechSynthesisUtterance>();
+
+/** Split text where a voice would pause anyway: sentences, then commas, then words. */
+export function piecesForSpeech(text: string, max = MAX_PIECE): string[] {
+  const split = (part: string, marks: RegExp): string[] =>
+    part.split(marks).map((x) => x.trim()).filter(Boolean);
+  const out: string[] = [];
+  const push = (piece: string) => {
+    const last = out.at(-1);
+    if (last !== undefined && last.length + 1 + piece.length <= max) out[out.length - 1] = `${last} ${piece}`;
+    else out.push(piece);
+  };
+  for (const sentence of split(text, /(?<=[.!?\u0964\u0965])\s+|\n+/)) {
+    if (sentence.length <= max) {
+      push(sentence);
+      continue;
+    }
+    for (const clause of split(sentence, /(?<=[,;:])\s+/)) {
+      if (clause.length <= max) {
+        push(clause);
+        continue;
+      }
+      let line = "";
+      for (const word of clause.split(/\s+/)) {
+        if (line && line.length + 1 + word.length > max) {
+          push(line);
+          line = word;
+        } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) push(line);
+    }
+  }
+  return out;
+}
+
 // ---- the hook ------------------------------------------------------------------
 
 export function useTTS(provider: "browser" | "sarvam"): UseTTS {
@@ -222,6 +279,8 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   );
 
   const cancel = useCallback(() => {
+    generation += 1;
+    lastCancel = Date.now();
     window.speechSynthesis?.cancel();
     if (source && source.synth !== window.speechSynthesis) source.synth.cancel();
     if (audioRef.current) {
@@ -234,6 +293,8 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   const speak = useCallback(
     async (text: string, lang: Lang): Promise<boolean> => {
       cancel();
+      const mine = generation;
+      const overtaken = () => mine !== generation;
       if (!text.trim()) return false;
       setSpeaking(true);
 
@@ -257,26 +318,40 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
       }
 
       const found = await findVoice(lang);
+      // A newer speak() or cancel() came in while we looked: it owns the voice now.
+      if (overtaken()) return true;
       if (!found) {
         // No voice for this language. The screen shows big text instead.
         setSpeaking(false);
         return false;
       }
 
-      const { voice, from } = found;
-      await new Promise<void>((resolve) => {
-        // Built with the frame's own constructor, so the utterance, the voice
-        // and the synth all belong to one window — the combination measured.
-        const utterance = new from.Utterance(text);
-        utterance.voice = voice;
-        utterance.lang = SPEECH_LOCALE[lang];
-        utterance.rate = 0.9;
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        from.synth.speak(utterance);
-      });
+      const settle = lastCancel + AFTER_CANCEL_MS - Date.now();
+      if (settle > 0) await new Promise((done) => window.setTimeout(done, settle));
+      if (overtaken()) return true;
 
-      setSpeaking(false);
+      const { voice, from } = found;
+      for (const piece of piecesForSpeech(text)) {
+        const finished = await new Promise<boolean>((resolve) => {
+          // Built with the frame's own constructor, so the utterance, the voice
+          // and the synth all belong to one window — the combination measured.
+          const utterance = new from.Utterance(piece);
+          utterance.voice = voice;
+          utterance.lang = SPEECH_LOCALE[lang];
+          utterance.rate = 0.9;
+          const done = (ok: boolean) => {
+            inFlight.delete(utterance);
+            resolve(ok);
+          };
+          utterance.onend = () => done(true);
+          utterance.onerror = () => done(false);
+          inFlight.add(utterance);
+          from.synth.speak(utterance);
+        });
+        if (!finished || overtaken()) break;
+      }
+
+      if (!overtaken()) setSpeaking(false);
       return true;
     },
     [cancel, findVoice, provider],

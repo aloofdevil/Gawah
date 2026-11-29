@@ -223,7 +223,7 @@ async function attach(url) {
 
 const DRIVER = `
 window.__g = {
-  text: () => (document.getElementById("root") || document.body).textContent || "",
+  text: () => ((document.getElementById("root") || document.body || document.documentElement)?.textContent) || "",
   buttons: () => Array.from(document.querySelectorAll("button")),
   find: (name) => window.__g.buttons().find((b) => (b.textContent || "").includes(name)),
   async wait(fn, ms = 10000) {
@@ -600,20 +600,30 @@ try {
       10000,
     ).then((t) => t, () => null)`);
     await page.evaluate(`window.__g.rb = ${JSON.stringify(readbackText ?? "")}`);
+    // The app speaks a long readback a sentence at a time (Chrome's Google
+    // voices stop on their own ~15 s into one utterance), so the readback is
+    // the Hindi utterances that are pieces of it, in order.
+    await page.evaluate(`window.__g.pieces = () => window.__g.said.filter((e) => {
+      const t = (e.text || "").trim();
+      return t && /^hi/i.test(e.voice || "") && window.__g.rb.includes(t);
+    })`);
     const hindi = await page.evaluate(`window.__g.wait(
-      () => window.__g.said.find((e) =>
-        (e.text || "").trim() === window.__g.rb && /^hi/i.test(e.voice || "") && e.events.includes("start")),
+      () => window.__g.pieces().find((e) => e.events.includes("start")),
       15000,
     ).then((e) => e, () => null)`);
     expect("the readback text is on the screen", Boolean(readbackText));
     // Let the readback run its course before the harness moves on, so an
     // "interrupted" on it can only mean the app cut itself off.
     await page.evaluate(`window.__g.wait(
-      () => window.__g.said.filter((e) => (e.text || "").trim() === window.__g.rb)
-        .every((e) => e.events.some((x) => x === "end" || x.startsWith("error"))),
-      30000,
+      () => {
+        const p = window.__g.pieces();
+        return p.map((e) => e.text.trim()).join(" ") === window.__g.rb &&
+          p.every((e) => e.events.some((x) => x === "end" || x.startsWith("error")));
+      },
+      45000,
     ).then(() => true, () => false)`);
     const said = await page.evaluate("window.__g.said");
+    const pieces = await page.evaluate("window.__g.pieces()");
     if (process.env.GAWAH_SHOW_SPEECH) console.log("       utterances:", JSON.stringify(said));
     expect(
       stuck
@@ -623,15 +633,23 @@ try {
       `utterances: ${JSON.stringify(said)}`,
     );
     if (hindi) {
-      const runs = said.filter((e) => e.text === hindi.text);
-      console.log(`       spoken in ${hindi.voice}, from the ${hindi.where}`);
-      expect("the readback is spoken once, not restarted", runs.length === 1, `${runs.length} runs`);
-      // `hindi` was captured when it started; read its events again now.
-      const finalEvents = runs.at(-1)?.events ?? [];
+      const texts = pieces.map((e) => e.text.trim());
+      console.log(`       spoken in ${hindi.voice}, from the ${hindi.where}, in ${pieces.length} piece(s)`);
       expect(
-        "and Chrome reads it to the end",
-        finalEvents.includes("end"),
-        `events: ${finalEvents.join(", ")}`,
+        "the readback is spoken once, not restarted",
+        new Set(texts).size === texts.length,
+        `pieces: ${JSON.stringify(texts)}`,
+      );
+      expect(
+        "and every word of it is handed to Chrome, start to finish",
+        texts.join(" ") === readbackText,
+        `pieces: ${JSON.stringify(texts)}`,
+      );
+      const unfinished = pieces.filter((e) => !e.events.includes("end"));
+      expect(
+        "and Chrome reads every piece to the end",
+        unfinished.length === 0,
+        `events: ${JSON.stringify(pieces.map((e) => e.events))}`,
       );
       if (stuck) expect("and it came through the app's frame", hindi.where === "frame");
     }

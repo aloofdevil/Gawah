@@ -126,6 +126,12 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
   let frames = 0;
   const spoken = [];
   const voiceListeners = new Set();
+  // Chrome's Google voices apply cancel() asynchronously: an utterance queued
+  // within a moment of one loses its beginning, and the person hears only the
+  // last word (seen on the live link). Record it, so a walk can fail on it.
+  const CLIPS_WITHIN_MS = 200;
+  let lastCancel = -Infinity;
+  const clipped = () => Date.now() - lastCancel < CLIPS_WITHIN_MS;
 
   if (stagedVoices) {
     window.setTimeout(() => {
@@ -137,10 +143,12 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
   const synth = {
     getVoices: () => voices,
     speak: (utterance) => {
-      spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null, via: "page" });
+      spoken.push({ text: utterance.text, voice: utterance.voice?.lang ?? null, via: "page", clipped: clipped() });
       window.setTimeout(() => utterance.onend?.(), speakMs);
     },
-    cancel: () => {},
+    cancel: () => {
+      lastCancel = Date.now();
+    },
     addEventListener: (name, fn) => {
       if (name === "voiceschanged") voiceListeners.add(fn);
     },
@@ -183,11 +191,14 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
             text: utterance.text,
             voice: utterance.voice?.lang ?? null,
             via: "frame",
+            clipped: clipped(),
             ownUtterance: utterance instanceof FrameUtterance,
           });
           window.setTimeout(() => utterance.onend?.(), 0);
         },
-        cancel: () => {},
+        cancel: () => {
+          lastCancel = Date.now();
+        },
         addEventListener: () => {},
         removeEventListener: () => {},
       };
@@ -326,10 +337,10 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
     await settle(ms);
   }
 
-  function expect(what, condition) {
+  function expect(what, condition, detail = "") {
     if (condition) return;
     failures += 1;
-    console.log(`  FAIL ${what}\n  --- screen ---\n${text().slice(0, 500)}\n`);
+    console.log(`  FAIL ${what}${detail ? ` (${detail})` : ""}\n  --- screen ---\n${text().slice(0, 500)}\n`);
   }
 
   function click(name) {
@@ -404,6 +415,8 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
 
   expect("consent asks Suresh first", text().includes("Suresh"));
   if (voice) {
+    // Speech starts a moment after the screen: useTTS lets a cancel settle first.
+    for (let i = 0; i < 20 && speech.spoken.length === 0; i += 1) await settle(50);
     expect(
       "while the question is being read aloud, the screen does not claim there is no voice",
       speech.spoken.length > 0 && !text().includes("No voice for this language"),
@@ -457,6 +470,14 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
     expect("and the recogniser listens for Kannada", speech.heardIn.at(-1) === "kn-IN");
   }
   expect("rate corrected", text().includes("900"));
+  if (voice) {
+    const cut = speech.spoken.filter((u) => u.clipped);
+    expect(
+      "every line is spoken whole: none is queued in the instant after a cancel, where Chrome cuts its start",
+      speech.spoken.length > 0 && cut.length === 0,
+      `${cut.length} of ${speech.spoken.length} clipped, e.g. ${JSON.stringify(cut[0]?.text ?? "")}`,
+    );
+  }
   expect("both hear it again", text().includes("Read back to Suresh"));
 
   await press("Suresh has heard it");
