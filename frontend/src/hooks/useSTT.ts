@@ -7,6 +7,11 @@ import { SPEECH_LOCALE } from "../types";
 import type { Lang } from "../types";
 
 const SILENCE_MS = 2000;
+// How long the mic waits for someone to START talking. The 2 s silence rule
+// only applies once they have: armed from the moment the mic opened, it closed
+// the mic before a person who paused to think after the question had said a
+// word, and "the mic does not hear me" was the result.
+const START_GRACE_MS = 8000;
 
 function recognitionCtor(): typeof SpeechRecognition | null {
   if (typeof window === "undefined") return null;
@@ -107,16 +112,16 @@ export function useSTT(onFinal: (text: string) => void, options: UseSTTOptions =
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
-      const armSilenceTimer = () => {
+      const armSilenceTimer = (ms = SILENCE_MS) => {
         clearSilenceTimer();
         silenceTimer.current = window.setTimeout(() => {
           recognition.stop();
-        }, SILENCE_MS);
+        }, ms);
       };
 
       recognition.onstart = () => {
         setListening(true);
-        armSilenceTimer();
+        armSilenceTimer(START_GRACE_MS);
       };
 
       recognition.onresult = (event) => {
@@ -143,8 +148,14 @@ export function useSTT(onFinal: (text: string) => void, options: UseSTTOptions =
           setError("I did not hear anything. Try again, or type below.");
         } else if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setError("The microphone is blocked. Allow it, or type below.");
+        } else if (event.error === "audio-capture") {
+          setError("Another app is using the microphone. Close it and tap the mic, or type below.");
+        } else if (event.error === "network") {
+          setError("Chrome could not reach its speech service. Check the internet, or type below.");
+        } else if (event.error === "language-not-supported") {
+          setError("Chrome cannot listen in this language here. Please type below.");
         } else if (event.error !== "aborted") {
-          setError("The microphone stopped working. You can type below.");
+          setError(`The microphone stopped working (${event.error}). You can type below.`);
         }
       };
 

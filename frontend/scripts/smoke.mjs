@@ -1057,6 +1057,10 @@ async function theDeviceCheck(apiBase) {
   });
   await settle(100);
   expect("it starts listening", speech.listening);
+  // A person pauses before answering. The mic must still be open 3 s later:
+  // it used to close after 2 s of silence counted from when it opened.
+  await settle(3000);
+  expect("and it is still listening after 3 s of quiet before they speak", speech.listening);
 
   // Real Chrome can end a session having heard speech and still return nothing,
   // with no error at all. Silence from us is the wrong answer to that.

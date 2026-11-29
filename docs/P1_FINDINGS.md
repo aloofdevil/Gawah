@@ -137,6 +137,27 @@ a phone.
 
 ---
 
+## 0d. Live link: "the microphone does not capture my voice" — fixed
+
+Three causes in P1's code:
+
+- **The mic closed before anyone spoke.** `useSTT` armed its 2 s silence
+  timer the moment the mic opened, so a person who paused after the question
+  for more than 2 s lost their turn ("I did not catch that"). It now waits up
+  to 8 s for speech to begin; the 2 s rule applies once they are talking. A
+  smoke check (still listening after 3 s of quiet) fails on the old timing.
+- **Android: the recorder took the mic from the recogniser.** Android Chrome
+  gives the microphone to one taker at a time, and every voice step opened it
+  twice, for recognition and for the receipt's audio recording. There, with
+  browser STT, the recording is now skipped (the receipt then has no audio
+  hash; the words matter more). With server STT the recording is kept, since it
+  is the input.
+- **Errors said too little.** `audio-capture` (another app has the mic),
+  `network` (Chrome cannot reach its speech service) and
+  `language-not-supported` now each say so; anything else shows its code.
+
+---
+
 ## 1. A spoken zero leaves a required field unanswered — `extract/rules.py:260`
 
 **Severity: it can stall a deal.** `late_penalty_per_day` is a required field, so

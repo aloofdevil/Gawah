@@ -59,6 +59,11 @@ export default function VoiceStep({
   audioRef.current = onAudio;
 
   const serverStt = useContext(ServerSttContext);
+  // Android Chrome gives the microphone to one taker at a time: with the
+  // recorder holding it, the recogniser hears nothing. The recording is only
+  // for the receipt's audio hash, so there the words win. With server STT the
+  // recording IS the words, so it is kept.
+  const record = serverStt || !/Android/i.test(navigator.userAgent);
   const [transcribing, setTranscribing] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -121,7 +126,7 @@ export default function VoiceStep({
       if (cancelled) return;
       setSpoken(ok);
       if (autoListen && stt.supported) {
-        void recorder.start();
+        if (record) void recorder.start();
         stt.start(lang);
       }
     });
@@ -141,7 +146,7 @@ export default function VoiceStep({
     }
     attempt.current += 1;
     stt.reset();
-    void recorder.start();
+    if (record) void recorder.start();
     stt.start(lang);
   }
 
