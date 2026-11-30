@@ -501,6 +501,11 @@ try {
       `  ${label.padEnd(8)} ${found.length ? found.map((v) => `${v.lang} ${v.name}`).join(", ") : "NO VOICE — the app will show big text instead"}`,
     );
   }
+  // A language with no voice of its own is read by the Hindi voice when it is
+  // in a Brahmic script (transliterate.ts); only the rest are shown as big text.
+  const hindiHere = !missing.includes("Hindi");
+  const borrowed = hindiHere ? missing.filter((l) => l === "Kannada") : [];
+  const bigText = missing.filter((l) => !borrowed.includes(l));
   expect("the app loads in real Chrome", await page.evaluate('window.__g.text().includes("Gawah")'));
   expect(
     "a recogniser exists",
@@ -845,10 +850,18 @@ try {
   expect(
     "/check agrees with this device about voices",
     // The per-language marker, not "no voice": the page's own explanation says that too.
-    missing.length === 0
+    bigText.length === 0
       ? !checkScreen.includes("no voice — big text")
       : checkScreen.includes("no voice — big text"),
-    `missing here: ${missing.join(", ") || "none"}`,
+    `big text here: ${bigText.join(", ") || "none"}`,
+  );
+  expect(
+    "/check says which languages the Hindi voice reads for them",
+    // The per-language marker; the copyable report says "read by the Hindi voice: none".
+    borrowed.length === 0
+      ? !/read by the Hindi voice(?!:)/.test(checkScreen)
+      : /read by the Hindi voice(?!:)/.test(checkScreen),
+    `read by the Hindi voice here: ${borrowed.join(", ") || "none"}`,
   );
 
   // ---- no speech recognition at all (Part 4, step 7: Firefox) ----
@@ -964,9 +977,16 @@ try {
   const short = [...new Set(layouts.flatMap((l) => l.small.map((t) => `${l.label}: ${t.what} ${t.h}px`)))];
   expect("every tap target is at least 44 px tall", short.length === 0, short.join("; "));
 
-  if (missing.length) {
+  if (borrowed.length) {
     console.log(
-      `\nAnswer for the group chat: this machine has no ${missing.join(" or ")} voice, so those\n` +
+      `\nAnswer for the group chat: this machine has no ${borrowed.join(" or ")} voice of its own, so\n` +
+        "the Hindi voice reads it out (converted to Devanagari): understandable, with a Hindi accent.\n" +
+        "Microsoft Edge has real voices for 10 of the 11 languages.",
+    );
+  }
+  if (bigText.length) {
+    console.log(
+      `\nAnswer for the group chat: this machine has no ${bigText.join(" or ")} voice, so those\n` +
         "languages read back as big text, not speech. That is a working path — but demo it\n" +
         "knowing that, or install the voices first.",
     );

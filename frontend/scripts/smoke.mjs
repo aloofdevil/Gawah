@@ -66,7 +66,10 @@ function installDom() {
  * start, Hindi arrives late, and Kannada never comes — which is the exact shape
  * of the laptop this was written on.
  */
-function installSpeech(window, { stagedVoices = false, englishOnly = false, stuckPage = false, speakMs = 0 } = {}) {
+function installSpeech(
+  window,
+  { stagedVoices = false, englishOnly = false, stuckPage = false, online = false, speakMs = 0 } = {},
+) {
   let active = null;
   const heardIn = [];
 
@@ -123,6 +126,9 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
   ];
   const english = everyVoice.filter((voice) => voice.lang.startsWith("en"));
   let voices = stagedVoices || englishOnly || stuckPage ? english : everyVoice;
+  // The browser's online voices, as Chrome's "Google …" and Edge's "Microsoft
+  // … Online" report themselves: a list with these in it is not stuck.
+  if (online) voices = voices.map((voice) => ({ ...voice, localService: false }));
   let frames = 0;
   const spoken = [];
   const voiceListeners = new Set();
@@ -170,6 +176,14 @@ function installSpeech(window, { stagedVoices = false, englishOnly = false, stuc
   // What real Chrome does about three launches in four: the page stays stuck on
   // the voices it saw at startup, while any frame created later sees them all.
   // Kannada is still nowhere, as on the machine this was measured on.
+  if (online) {
+    const create = window.document.createElement.bind(window.document);
+    window.document.createElement = (tag, ...rest) => {
+      if (String(tag).toLowerCase() === "iframe") frames += 1;
+      return create(tag, ...rest);
+    };
+  }
+
   if (stuckPage) {
     const frameVoices = [...english, ...everyVoice.filter((voice) => voice.lang === "hi-IN")];
     const create = window.document.createElement.bind(window.document);
@@ -943,7 +957,10 @@ async function aPageStuckOnItsStartupVoices() {
   await settle(300);
   expect("before saying Hindi has no voice, a fresh frame is asked", speech.frames >= 1);
   expect("and the frame's Hindi voice is reported, not missing", !tts.missingVoices.includes("hi"));
-  expect("Kannada is still honestly missing", tts.missingVoices.includes("kn"));
+  expect(
+    "Kannada has no voice of its own, and is read by the Hindi voice rather than reported missing",
+    !tts.missingVoices.includes("kn") && tts.borrowedVoices.includes("kn"),
+  );
 
   let ok = null;
   await React.act(async () => {
@@ -963,8 +980,85 @@ async function aPageStuckOnItsStartupVoices() {
   await React.act(async () => {
     ok = await tts.speak("ನಾಳೆಯಿಂದ ಕೆಲಸ", "kn");
   });
-  expect("Kannada still falls back to big text", ok === false);
+  const kannada = speech.spoken.at(-1);
+  expect("Kannada is spoken, by the Hindi voice", ok === true && kannada?.voice === "hi-IN");
+  expect(
+    "in Devanagari, so the Hindi voice can read it",
+    kannada?.text === "नाळेयिंद केलस",
+  );
   expect("and a missing Kannada voice does not make a frame per line", speech.frames === framesBefore);
+
+  await React.act(async () => reactRoot.unmount());
+  await cleanup();
+  console.log(failed === 0 ? "  ok" : `  ${failed} failed`);
+  return failed;
+}
+
+/**
+ * Edge has no Punjabi voice, and making a fresh frame for every Punjabi line
+ * loaded all 326 of its voices each time until the tab crashed — after which
+ * nothing at all was spoken. Frames are only for a list that looks stuck (no
+ * online voices); a list that has them is the whole truth already.
+ */
+async function aMissingLanguageInABrowserWithOnlineVoices() {
+  console.log(`\n— a language with no voice, in a browser that has online voices`);
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.Event = window.Event;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, "navigator", {
+    value: window.navigator,
+    configurable: true,
+    writable: true,
+  });
+  const speech = installSpeech(window, { englishOnly: true, online: true });
+  const { useTTS, React, ReactDOM, cleanup } = await loadApp({ useMock: true, apiBase: "/api" });
+
+  let failed = 0;
+  function expect(what, condition) {
+    if (condition) return;
+    failed += 1;
+    console.log(`  FAIL ${what}`);
+  }
+
+  let tts = null;
+  function Probe() {
+    tts = useTTS("browser");
+    return null;
+  }
+  const reactRoot = ReactDOM.createRoot(document.getElementById("root"));
+  await React.act(async () => {
+    reactRoot.render(React.createElement(Probe));
+  });
+  const settle = async (ms) => {
+    await React.act(async () => {
+      await new Promise((done) => window.setTimeout(done, ms));
+    });
+  };
+
+  await settle(3000);
+  expect("Hindi is honestly reported missing", tts.missingVoices.includes("hi"));
+  for (let line = 0; line < 3; line += 1) {
+    let ok = null;
+    await React.act(async () => {
+      ok = await tts.speak("ਕੱਲ੍ਹ ਤੋਂ ਕੰਮ ਸ਼ੁਰੂ", "pa");
+    });
+    expect(`line ${line + 1} with no voice falls back to big text`, ok === false);
+    // Past the re-probe interval, so only the stuck-list rule can stop a frame.
+    await settle(10_500);
+  }
+  expect("and no frame is made: the list has online voices, so it is not stuck", speech.frames === 0);
+  let english = null;
+  await React.act(async () => {
+    english = await tts.speak("Work starts tomorrow", "en");
+  });
+  expect("and the voices that exist still speak", english === true);
 
   await React.act(async () => reactRoot.unmount());
   await cleanup();
@@ -1033,10 +1127,11 @@ async function theDeviceCheck(apiBase) {
   await settle(3200);
   // Scoped to the report line, which names languages, not to the page text:
   // "voice found" appears for English either way, so a loose check proves
-  // nothing. Hindi must be absent from this list and Kannada present.
+  // nothing. Hindi must have its own voice now, and Kannada, which has none,
+  // must be reported as read by the Hindi voice: not missing, not "found".
   expect(
-    "a late-arriving voice is picked up, a missing one still reported",
-    text().includes("voices missing: kn"),
+    "a late-arriving voice is picked up; a language without one is read by the Hindi voice",
+    text().includes("voices missing: none") && text().includes("read by the Hindi voice: kn"),
   );
   expect("it names all three languages", text().includes("ಕನ್ನಡ") && text().includes("हिंदी"));
   expect("it shows the sentence to say", text().includes("800"));
@@ -1303,6 +1398,7 @@ failures += await scanTheQr(liveBase);
 failures += await theDeviceCheck(liveBase);
 failures += await aVoiceThatArrivesLate();
 failures += await aPageStuckOnItsStartupVoices();
+failures += await aMissingLanguageInABrowserWithOnlineVoices();
 failures += await aServerThatCanTranscribe(stub ? stub.module : (await loadMocks()).module);
 
 if (server) await new Promise((closed) => server.close(closed));
@@ -1310,7 +1406,7 @@ if (stub) await stub.cleanup();
 
 console.log(
   failures === 0
-    ? "\nsmoke: all ten passes completed"
+    ? "\nsmoke: all eleven passes completed"
     : `\nsmoke: ${failures} failed`,
 );
 process.exit(failures === 0 ? 0 : 1);

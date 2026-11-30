@@ -158,6 +158,40 @@ Three causes in P1's code:
 
 ---
 
+## 0e. Every sentence, in every language — Mon
+
+Reported: "some sentences are fully said and some not at all". Measured by
+playing a whole deal in each of the 11 languages in real Chrome and real Edge
+(consent, the deal, every question, both readbacks, both confirmations) and
+recording, for every line, what the voice engine did with it.
+
+Before: Edge spoke every line whole in the 10 languages it has a voice for, and
+nothing in Punjabi. Chrome on Windows has voices for English and Hindi only, so
+nine languages were silent (big text): that is the "not at all".
+
+Fixed, in `transliterate.ts` + `useTTS.ts`: India's Brahmic scripts sit in
+parallel Unicode blocks, letter for letter, so a language with no voice of its
+own is moved into Devanagari and read by the Hindi voice. Marathi (already
+Devanagari) sounds natural; Punjabi, Gujarati, Bengali are clear; Kannada,
+Tamil, Telugu, Malayalam are understandable with a Hindi accent. Its own voice
+always wins when there is one. Urdu (a different script) is not converted.
+
+After, every line spoken start to end:
+
+| | Own voice | Read by the Hindi voice | Big text |
+|---|---|---|---|
+| Edge | en hi kn ta te ml mr bn gu ur | pa | — |
+| Chrome (Windows) | en hi | mr kn ta te ml bn gu pa | ur |
+
+Also fixed: a language with no voice made a fresh frame per line (the
+stuck-voice workaround). In a browser that already has online voices that is
+never needed; frames are now made only for a list with no online voices, at
+most three per page. `/check` now says "read by the Hindi voice" for such
+languages instead of "no voice". Smoke: eleven passes, including the exact
+Devanagari handed to the voice and no frames in a browser with online voices.
+
+---
+
 ## 1. A spoken zero leaves a required field unanswered — `extract/rules.py:260`
 
 **Severity: it can stall a deal.** `late_penalty_per_day` is a required field, so

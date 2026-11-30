@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { serverTts } from "../api";
 import { LANG_CODES } from "../i18n/languages";
 import { SPEECH_LOCALE } from "../types";
+import { readableAsDevanagari, toDevanagari } from "../transliterate";
 import type { Lang } from "../types";
 
 export interface UseTTS {
@@ -13,9 +14,13 @@ export interface UseTTS {
   speak: (text: string, lang: Lang) => Promise<boolean>;
   cancel: () => void;
   speaking: boolean;
-  /** Languages with no browser voice installed — show big text for these.
+  /** Languages that cannot be spoken on this device at all — show big text for these.
+   *  A language with no voice of its own but a Brahmic script is not listed when
+   *  a Hindi voice can read it (see transliterate.ts).
    *  Every language is listed; screens show only the ones a deal uses. */
   missingVoices: Lang[];
+  /** No voice of their own, read aloud by the Hindi voice instead (transliterate.ts). */
+  borrowedVoices: Lang[];
   /** False while the voice list is still filling, when nothing is known yet. */
   voicesSettled: boolean;
 }
@@ -37,6 +42,9 @@ const FRAME_WAIT_MS = 1500;
 // How often a missing language may trigger another fresh frame. Kannada is
 // missing on most machines, and every Kannada line should not cost a frame.
 const REPROBE_MS = 10_000;
+// Fresh frames a page may make in its whole life. One is enough to get past a
+// stuck list; the rest only cover a frame that loaded too slowly.
+const MAX_PROBES = 3;
 
 // ---- where voices come from ----------------------------------------------------
 //
@@ -55,6 +63,14 @@ const REPROBE_MS = 10_000;
 // deal, with a working Hindi voice sitting in the browser. So when the page's
 // own list is missing a language, we ask a fresh frame, and if the frame can
 // see more, we speak through it from then on.
+//
+// Only when the list really looks stuck, though. A stuck page sees nothing but
+// the device's own voices: the browser's online ones (Chrome's "Google …",
+// Edge's "Microsoft … Online") are exactly what it is missing. A list that has
+// any of them is not stuck, and a fresh frame would only find the same list.
+// Probing anyway crashed Edge: with no Punjabi voice in it, every Punjabi line
+// made a frame that loaded all 326 of Edge's voices, and after a few the tab
+// died (Inspector.targetCrashed), and nothing was spoken after that.
 
 interface VoiceSource {
   synth: SpeechSynthesis;
@@ -65,6 +81,7 @@ interface VoiceSource {
 
 let source: VoiceSource | null = null;
 let lastProbe = 0;
+let probes = 0;
 let probing: Promise<void> | null = null;
 /** Every mounted hook, told when we switch to a frame's voices. */
 const adopters = new Set<() => void>();
@@ -102,15 +119,22 @@ function readFrame(frame: HTMLIFrameElement): Promise<VoiceSource | null> {
   });
 }
 
+/** Only the device's own voices: what a page stuck on its startup list sees. */
+function looksStuck(voices: SpeechSynthesisVoice[]): boolean {
+  return !voices.some((voice) => voice.localService === false);
+}
+
 /** Ask a brand-new frame which voices exist, and switch to it if it knows more. */
 function probeFreshFrame(): Promise<void> {
   if (probing) return probing;
-  if (Date.now() - lastProbe < REPROBE_MS) return Promise.resolve();
+  if (probes >= MAX_PROBES || Date.now() - lastProbe < REPROBE_MS) return Promise.resolve();
   const current = currentSource();
   if (!current || typeof document === "undefined" || !document.body) {
     return Promise.resolve();
   }
+  if (!looksStuck(current.synth.getVoices())) return Promise.resolve();
   lastProbe = Date.now();
+  probes += 1;
 
   probing = (async () => {
     const frame = document.createElement("iframe");
@@ -246,8 +270,15 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   }, []);
 
   /** A voice for this language, and the speechSynthesis it belongs to. */
+  /**
+   * A voice for this language, and the speechSynthesis it belongs to. `via` is
+   * set when there is no voice for the language itself and the Hindi voice will
+   * read it after the text is moved into Devanagari.
+   */
   const findVoice = useCallback(
-    async (lang: Lang): Promise<{ voice: SpeechSynthesisVoice; from: VoiceSource } | null> => {
+    async (
+      lang: Lang,
+    ): Promise<{ voice: SpeechSynthesisVoice; from: VoiceSource; via?: Lang } | null> => {
       if (!currentSource()) return null;
       const deadline = Date.now() + SETTLE_MS;
       for (;;) {
@@ -277,6 +308,13 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
         return { voice, from };
       }
       noVoiceFor.current.add(lang);
+
+      // No voice of its own. A Brahmic script can still be read aloud by the
+      // Hindi voice, letter for letter — understandable, which silence is not.
+      if (readableAsDevanagari(lang)) {
+        const hindi = pickVoice(from.synth.getVoices(), "hi");
+        if (hindi) return { voice: hindi, from, via: "hi" };
+      }
       return null;
     },
     [],
@@ -334,14 +372,15 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
       if (settle > 0) await new Promise((done) => window.setTimeout(done, settle));
       if (overtaken()) return true;
 
-      const { voice, from } = found;
-      for (const piece of piecesForSpeech(text)) {
+      const { voice, from, via } = found;
+      const spokenText = via ? toDevanagari(text, lang) : text;
+      for (const piece of piecesForSpeech(spokenText)) {
         const finished = await new Promise<boolean>((resolve) => {
           // Built with the frame's own constructor, so the utterance, the voice
           // and the synth all belong to one window — the combination measured.
           const utterance = new from.Utterance(piece);
           utterance.voice = voice;
-          utterance.lang = SPEECH_LOCALE[lang];
+          utterance.lang = SPEECH_LOCALE[via ?? lang];
           utterance.rate = 0.9;
           const done = (ok: boolean) => {
             inFlight.delete(utterance);
@@ -366,9 +405,23 @@ export function useTTS(provider: "browser" | "sarvam"): UseTTS {
   // Only reported once the list has settled — and a fresh frame has been asked —
   // because "no voice yet" and "no voice on this device" look identical at
   // first, and only one of them is worth telling anyone about.
+  const hindi = pickVoice(voices, "hi");
   const missingVoices = LANG_CODES.filter(
-    (lang) => provider === "browser" && settled && !pickVoice(voices, lang),
+    (lang) =>
+      provider === "browser" &&
+      settled &&
+      !pickVoice(voices, lang) &&
+      !(hindi && readableAsDevanagari(lang)),
   );
 
-  return { speak, cancel, speaking, missingVoices, voicesSettled: settled };
+  const borrowedVoices = LANG_CODES.filter(
+    (lang) =>
+      provider === "browser" &&
+      settled &&
+      !pickVoice(voices, lang) &&
+      Boolean(hindi) &&
+      readableAsDevanagari(lang),
+  );
+
+  return { speak, cancel, speaking, missingVoices, borrowedVoices, voicesSettled: settled };
 }

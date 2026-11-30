@@ -129,7 +129,8 @@ export default function Check() {
 
   // This page tests the plan's three languages only.
   const missingHere = tts.missingVoices.filter((lang) => LANGS.includes(lang));
-  const report = buildReport(attempts, stt.supported, missingHere);
+  const borrowedHere = tts.borrowedVoices.filter((lang) => LANGS.includes(lang));
+  const report = buildReport(attempts, stt.supported, missingHere, borrowedHere);
 
   async function copyReport() {
     try {
@@ -182,6 +183,7 @@ export default function Check() {
         <div className="mt-2 text-base">
           {LANGS.map((lang) => {
             const missing = missingHere.includes(lang);
+            const borrowed = borrowedHere.includes(lang);
             const known = tts.voicesSettled;
             return (
               <div
@@ -194,6 +196,8 @@ export default function Check() {
                     <span className="text-stone-400">checking…</span>
                   ) : missing ? (
                     <span className="text-amber-700">no voice — big text</span>
+                  ) : borrowed ? (
+                    <span className="text-amber-700">read by the Hindi voice</span>
                   ) : (
                     <span className="text-teal-700">voice found</span>
                   )}
@@ -325,6 +329,7 @@ function buildReport(
   attempts: Partial<Record<Lang, Attempt>>,
   supported: boolean,
   missingVoices: Lang[],
+  borrowedVoices: Lang[],
 ): string {
   const lines = [
     "Gawah device check",
@@ -332,6 +337,7 @@ function buildReport(
     `agent: ${typeof navigator === "undefined" ? "?" : navigator.userAgent}`,
     `recogniser: ${supported ? "yes" : "NO"}`,
     `voices missing: ${missingVoices.length ? missingVoices.join(", ") : "none"}`,
+    `read by the Hindi voice: ${borrowedVoices.length ? borrowedVoices.join(", ") : "none"}`,
     `backend: ${USE_MOCK ? "mocks" : "real"}`,
     "",
   ];
