@@ -90,6 +90,13 @@ export const kn: Locale = {
     verifyParties: "{a} ಮತ್ತು {b} · ಸೀಲ್ {at}",
     backHome: "← ಗವಾಹ್‌ಗೆ ಹಿಂತಿರುಗಿ",
     notReceipt: "ಈ ಫೈಲ್ ಗವಾಹ್ ರಸೀದಿ ಅಲ್ಲ.",
+    languagesCount: "{n} ಭಾಷೆಗಳು",
+    agreementsCount: "{n} ಬಗೆಯ ಒಪ್ಪಂದಗಳು",
+    sealBadge: "ಬದಲಾವಣೆ ತೋರಿಸುವ ಮುದ್ರೆ",
+    copy: "ನಕಲಿಸಿ",
+    copied: "ನಕಲಾಯಿತು",
+    dropReceipt: "ಅಥವಾ ಫೈಲ್ ಅನ್ನು ಇಲ್ಲಿ ಬಿಡಿ",
+    deviceCheck: "ಸಾಧನ ಪರಿಶೀಲನೆ",
   },
   party: {
     consent: "{name}, ಈ ಒಪ್ಪಂದವನ್ನು ದಾಖಲಿಸಲು ನೀವು ಒಪ್ಪುತ್ತೀರಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.",

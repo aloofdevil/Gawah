@@ -89,6 +89,13 @@ export const bn: Locale = {
     verifyParties: "{a} আর {b} · সিল {at}",
     backHome: "← গাওয়াহ-তে ফিরুন",
     notReceipt: "এই ফাইলটি গাওয়াহ-র রসিদ নয়।",
+    languagesCount: "{n}টি ভাষা",
+    agreementsCount: "{n} ধরনের চুক্তি",
+    sealBadge: "কারচুপি ধরা পড়ার সিল",
+    copy: "কপি করুন",
+    copied: "কপি হয়েছে",
+    dropReceipt: "অথবা ফাইলটি এখানে ছাড়ুন",
+    deviceCheck: "ডিভাইস পরীক্ষা",
   },
   party: {
     consent: "{name}, আপনি কি এই চুক্তি নথিভুক্ত করতে রাজি? হ্যাঁ বা না বলুন।",

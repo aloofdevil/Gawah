@@ -90,6 +90,13 @@ export const hi: Locale = {
     verifyParties: "{a} और {b} · सील {at}",
     backHome: "← गवाह पर वापस",
     notReceipt: "यह फ़ाइल गवाह की रसीद नहीं है।",
+    languagesCount: "{n} भाषाएँ",
+    agreementsCount: "{n} तरह के समझौते",
+    sealBadge: "छेड़छाड़ पकड़ने वाली मुहर",
+    copy: "कॉपी करें",
+    copied: "कॉपी हो गया",
+    dropReceipt: "या फ़ाइल यहाँ छोड़ें",
+    deviceCheck: "डिवाइस जाँच",
   },
   party: {
     consent: "{name}, क्या आप यह सौदा रिकॉर्ड करने के लिए तैयार हैं? हाँ या नहीं कहिए।",

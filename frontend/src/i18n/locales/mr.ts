@@ -89,6 +89,13 @@ export const mr: Locale = {
     verifyParties: "{a} आणि {b} · सील {at}",
     backHome: "← गवाहकडे परत",
     notReceipt: "ही फाइल गवाहची पावती नाही.",
+    languagesCount: "{n} भाषा",
+    agreementsCount: "{n} प्रकारचे करार",
+    sealBadge: "फेरफार उघड करणारा शिक्का",
+    copy: "कॉपी करा",
+    copied: "कॉपी झाले",
+    dropReceipt: "किंवा फाइल इथे सोडा",
+    deviceCheck: "डिव्हाइस तपासणी",
   },
   party: {
     consent: "{name}, हा करार नोंदवायला तुम्ही तयार आहात का? हो किंवा नाही सांगा.",

@@ -3,7 +3,8 @@
 // someone who was handed a file and told "this is what you agreed to".
 
 import { useEffect, useState } from "react";
-import AppHeader, { SealMark } from "../components/AppHeader";
+import AppHeader, { AppFooter, SealMark } from "../components/AppHeader";
+import { Check, Cross, Upload } from "../components/Icons";
 import Spinner from "../components/Spinner";
 import { getReceipt, verifyReceipt } from "../api";
 import { findField, showValue, useScenarios } from "../catalogue";
@@ -15,6 +16,7 @@ export default function Verify() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const { lang, t } = useI18n();
   // Labels for the terms; the receipt itself only carries term ids and values.
   const { scenarios } = useScenarios(lang);
@@ -46,7 +48,11 @@ export default function Verify() {
 
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (file) await check(file);
+  }
+
+  /** A file chosen or dropped: read it, then let the server recompute the seal. */
+  async function check(file: File) {
     setBusy(true);
     setError(null);
     setResult(null);
@@ -62,52 +68,75 @@ export default function Verify() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
     <AppHeader verifyLink={false} />
-    <main className="mx-auto max-w-xl animate-fade px-4 pb-16 pt-8 sm:px-5 sm:pt-12">
-      <div className="flex items-center gap-4">
-        <SealMark sealed className="h-12 w-12 shrink-0" />
-        <div className="min-w-0">
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">{t("verifyTitle")}</h1>
-          <p className="mt-1 text-base leading-snug text-muted">{dealId ? t("verifyById") : t("verifyUpload")}</p>
-        </div>
+    <main className="mx-auto w-full max-w-xl flex-1 animate-fade px-4 pb-16 pt-10 sm:px-5 sm:pt-16">
+      <div className="text-center">
+        <SealMark sealed className="mx-auto h-16 w-16" />
+        <h1 className="display mt-5 text-5xl text-ink">{t("verifyTitle")}</h1>
+        <p className="mx-auto mt-3 max-w-md text-base leading-relaxed text-muted">
+          {dealId ? t("verifyById") : t("verifyUpload")}
+        </p>
       </div>
 
       <label
-        className="group mt-8 flex cursor-pointer flex-col items-center gap-3 rounded-lg border border-dashed border-line
-                   bg-surface px-6 py-10 text-center text-lg text-muted transition-colors duration-300 hover:border-muted hover:bg-sunk"
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          const file = event.dataTransfer.files?.[0];
+          if (file) void check(file);
+        }}
+        className={`group mt-8 flex cursor-pointer flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center
+                    text-lg text-muted transition-[background-color,border-color] duration-300 focus-within:border-ink/70
+                    ${dragging ? "border-seal bg-seal-soft" : "border-line-strong bg-surface hover:border-muted hover:bg-raised"}`}
       >
-        <input type="file" accept="application/json,.json" onChange={onFile} className="hidden" />
+        <input type="file" accept="application/json,.json" onChange={onFile} className="sr-only" />
         <span
           aria-hidden="true"
-          className="grid h-12 w-12 place-items-center text-muted transition-colors group-hover:text-ink"
+          className={`grid h-14 w-14 place-items-center rounded-xl border transition-colors ${
+            dragging ? "border-seal/40 text-seal-ink" : "border-line-strong bg-paper/50 text-muted group-hover:text-ink"
+          }`}
         >
-          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-            <path d="M14 3v5h5M12 18v-6M9.5 14.5L12 12l2.5 2.5" />
-          </svg>
+          <Upload className="h-7 w-7" />
         </span>
         {busy ? (
           <span className="inline-flex items-center gap-3">
             <Spinner /> {t("checking")}
           </span>
         ) : (
-          <span className="font-medium text-ink">{t("chooseFile")}</span>
+          <span>
+            <span className="block font-medium text-ink">{t("chooseFile")}</span>
+            <span className="mt-1 block text-sm text-muted">{t("dropReceipt")} · .json</span>
+          </span>
         )}
       </label>
 
-      {error && <p className="note-bad mt-5">{error}</p>}
+      {error && (
+        <p className="note-bad mt-5">
+          <Cross className="mt-0.5 h-5 w-5 shrink-0" />
+          <span>{error}</span>
+        </p>
+      )}
 
       {result && (
         <section
-          className={`mt-6 animate-fade rounded-lg border border-s-4 p-6 ${
-            result.valid ? "border-line border-s-good bg-good-soft text-good" : "border-line border-s-bad bg-bad-soft text-bad"
+          className={`mt-6 animate-rise rounded-xl border p-6 ${
+            result.valid ? "border-good/30 bg-good-soft text-good" : "border-bad/30 bg-bad-soft text-bad"
           }`}
         >
           <h2 className="flex items-center gap-3 text-speak font-semibold">
-            <svg viewBox="0 0 24 24" className="h-7 w-7 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {result.valid ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M6 6l12 12M18 6L6 18" />}
-            </svg>
+            <span
+              className={`grid h-10 w-10 shrink-0 animate-stamp place-items-center rounded-full ${
+                result.valid ? "bg-good text-paper" : "bg-bad text-paper"
+              }`}
+            >
+              {result.valid ? <Check className="h-6 w-6" /> : <Cross className="h-6 w-6" />}
+            </span>
             {result.valid ? t("untouched") : t("changed")}
           </h2>
           <p className="mt-2 text-base text-ink/80">{result.reason}</p>
@@ -138,30 +167,35 @@ export default function Verify() {
       )}
 
       {receipt && (
-        <section className="card mt-6 animate-fade p-5">
-          <h3 className="mb-3 font-sans text-sm font-semibold text-muted">
+        <section className="card mt-6 animate-fade p-0">
+          <div className="px-5 pt-5">
+          <h3 className="mb-4 font-sans text-sm font-medium text-muted">
             {t("verifyParties", {
               a: receipt.payload.parties.a.name,
               b: receipt.payload.parties.b.name,
               at: receipt.payload.sealed_at,
             })}
           </h3>
-          <dl className="text-base">
+          </div>
+          <dl className="divide-y divide-line border-y border-line text-base">
             {Object.entries(receipt.payload.terms).map(([field, value]) => (
-              <div key={field} className="grid grid-cols-2 gap-x-4 border-b border-line py-2">
+              <div key={field} className="grid grid-cols-2 gap-x-4 px-5 py-2.5">
                 <dt className="text-muted">{label(field)}</dt>
-                <dd className="font-medium">{showValue(findField(scenarios, field), value) || String(value)}</dd>
+                <dd className="text-end font-medium">{showValue(findField(scenarios, field), value) || String(value)}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 break-all font-mono text-xs text-muted">{receipt.hash}</p>
+          <p className="break-all px-5 py-4 font-mono text-xs text-muted">{receipt.hash}</p>
         </section>
       )}
 
-      <a href="/" className="btn-link mt-8 px-0">
-        {t("backHome")}
-      </a>
+      <div className="mt-8 text-center">
+        <a href="/" className="btn-link">
+          {t("backHome")}
+        </a>
+      </div>
     </main>
+    <AppFooter />
     </div>
   );
 }

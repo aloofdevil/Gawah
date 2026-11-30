@@ -8,6 +8,7 @@
 import { useState } from "react";
 import Spinner from "./Spinner";
 import { useI18n } from "../i18n";
+import { Alert, ArrowRight } from "./Icons";
 
 interface Props {
   busy?: boolean;
@@ -38,52 +39,65 @@ export default function TypeInstead({
     setValue("");
   }
 
+  const send = (
+    <button
+      type="button"
+      onClick={submit}
+      disabled={busy || value.trim().length === 0}
+      className={`btn-primary py-4 ${multiline ? "w-full sm:w-auto sm:self-end sm:px-8" : "w-full sm:w-auto sm:shrink-0 sm:px-7"}`}
+    >
+      {busy ? (
+        <Spinner />
+      ) : (
+        <>
+          {t("send")}
+          <ArrowRight className="h-5 w-5 rtl:rotate-180" />
+        </>
+      )}
+    </button>
+  );
+
   return (
     <div
       className={
         emphasise
-          ? "mt-6 space-y-3 border-s-2 border-warn bg-warn-soft p-4"
+          ? "mt-6 animate-fade space-y-3 rounded-xl border border-warn/30 bg-warn-soft p-4"
           : "mt-6 space-y-3 border-t border-line pt-5"
       }
     >
-      <p
-        className={`text-sm ${
-          emphasise ? "text-warn" : "text-muted"
-        }`}
-      >
+      <p className={`flex items-center gap-2 text-sm ${emphasise ? "text-warn" : "text-muted"}`}>
+        {emphasise && <Alert className="h-4 w-4 shrink-0" />}
         {emphasise ? t("typeRetry") : noSpeech ? t("typeAnswer") : t("typeInstead")}
       </p>
       {multiline ? (
-        <textarea
-          rows={3}
-          maxLength={2000}
-          value={value}
-          placeholder={placeholder}
-          dir="auto"
-          onChange={(event) => setValue(event.target.value)}
-          className="field text-speak"
-        />
+        <div className="flex flex-col gap-3">
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={value}
+            placeholder={placeholder}
+            dir="auto"
+            onChange={(event) => setValue(event.target.value)}
+            className="field resize-none text-speak"
+          />
+          {send}
+        </div>
       ) : (
-        <input
-          maxLength={2000}
-          value={value}
-          placeholder={placeholder}
-          dir="auto"
-          onChange={(event) => setValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit();
-          }}
-          className="field py-4 text-speak"
-        />
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            maxLength={2000}
+            value={value}
+            placeholder={placeholder}
+            dir="auto"
+            onChange={(event) => setValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
+            }}
+            className="field min-w-0 py-4 text-speak"
+          />
+          {send}
+        </div>
       )}
-      <button
-        type="button"
-        onClick={submit}
-        disabled={busy || value.trim().length === 0}
-        className="btn-primary w-full py-4"
-      >
-        {busy ? <Spinner /> : t("send")}
-      </button>
     </div>
   );
 }

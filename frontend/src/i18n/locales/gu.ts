@@ -89,6 +89,13 @@ export const gu: Locale = {
     verifyParties: "{a} અને {b} · સીલ {at}",
     backHome: "← ગવાહ પર પાછા",
     notReceipt: "આ ફાઇલ ગવાહની રસીદ નથી.",
+    languagesCount: "{n} ભાષાઓ",
+    agreementsCount: "{n} પ્રકારના કરાર",
+    sealBadge: "છેડછાડ પકડતી મહોર",
+    copy: "કૉપિ કરો",
+    copied: "કૉપિ થયું",
+    dropReceipt: "અથવા ફાઇલ અહીં મૂકો",
+    deviceCheck: "ડિવાઇસ તપાસ",
   },
   party: {
     consent: "{name}, શું તમે આ સોદો નોંધવા તૈયાર છો? હા કે ના બોલો.",

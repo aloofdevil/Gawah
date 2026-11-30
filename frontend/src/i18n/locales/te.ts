@@ -89,6 +89,13 @@ export const te: Locale = {
     verifyParties: "{a}, {b} · సీల్ {at}",
     backHome: "← గవాహ్‌కు తిరిగి",
     notReceipt: "ఈ ఫైల్ గవాహ్ రసీదు కాదు.",
+    languagesCount: "{n} భాషలు",
+    agreementsCount: "{n} రకాల ఒప్పందాలు",
+    sealBadge: "మార్పును బయటపెట్టే ముద్ర",
+    copy: "కాపీ చేయండి",
+    copied: "కాపీ అయింది",
+    dropReceipt: "లేదా ఫైల్‌ను ఇక్కడ వదలండి",
+    deviceCheck: "పరికర తనిఖీ",
   },
   party: {
     consent: "{name}, ఈ ఒప్పందాన్ని నమోదు చేయడానికి మీరు ఒప్పుకుంటారా? అవును లేదా కాదు చెప్పండి.",

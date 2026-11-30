@@ -8,6 +8,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import MicButton from "./MicButton";
 import TranscriptBox from "./TranscriptBox";
 import TypeInstead from "./TypeInstead";
+import { Alert, Speaker } from "./Icons";
 import { useRecorder } from "../hooks/useRecorder";
 import { useSTT } from "../hooks/useSTT";
 import { transcribeOnServer } from "../api";
@@ -159,22 +160,38 @@ export default function VoiceStep({
   const micState = busy || transcribing ? "thinking" : stt.listening ? "listening" : "idle";
 
   return (
-    <section className="card animate-fade">
+    <section className="card relative animate-fade overflow-hidden p-5 sm:p-7">
+      {/* A hairline of seal red along the top edge while the mic is open. */}
+      <span
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-seal to-transparent transition-opacity duration-500 ${
+          stt.listening ? "opacity-100" : "opacity-0"
+        }`}
+      />
       <div className="mb-5 flex items-center gap-3">
         {speaker && <SpeakerBadge name={speaker.name} party={speaker.party} lang={lang} />}
         <SpeakingWave on={tts.speaking} />
       </div>
 
-      <p className="mb-8 text-[1.75rem] font-medium leading-[1.3] tracking-tight text-ink" {...langProps(lang)}>
+      <p
+        className="mb-6 text-[1.6rem] font-medium leading-[1.3] tracking-tight text-ink sm:text-[1.85rem]"
+        {...langProps(lang)}
+      >
         {prompt}
       </p>
 
-      {spoken === false && <p className="mb-4 text-sm text-muted">{t("noVoice")}</p>}
+      {spoken === false && (
+        <p className="mb-4 flex items-center gap-2 text-sm text-muted">
+          <Speaker className="h-4 w-4 shrink-0" />
+          {t("noVoice")}
+        </p>
+      )}
 
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex flex-col items-center gap-1 rounded-xl border border-line bg-paper/40 pb-3 pt-5">
         <MicButton state={micState} disabled={!stt.supported} onClick={toggleMic} />
-        <button type="button" onClick={() => void tts.speak(prompt, lang)} className="btn-link">
-          {t("sayAgain")}
+        <button type="button" onClick={() => void tts.speak(prompt, lang)} className="btn-link no-underline">
+          <Speaker className="h-4 w-4" />
+          <span className="underline decoration-line-strong underline-offset-4">{t("sayAgain")}</span>
         </button>
       </div>
 
@@ -186,7 +203,12 @@ export default function VoiceStep({
         />
       </div>
 
-      {stt.error && <p className="note-warn mt-3">{stt.error}</p>}
+      {stt.error && (
+        <p className="note-warn mt-3">
+          <Alert className="mt-0.5 h-5 w-5 shrink-0" />
+          <span>{stt.error}</span>
+        </p>
+      )}
 
       {children}
 
@@ -212,19 +234,15 @@ const NATIVE = Object.fromEntries(LANGUAGES.map((l) => [l.code, l.native])) as R
 export function SpeakerBadge({ name, party, lang }: { name: string; party: PartyId; lang: Lang }) {
   const a = party === "a";
   return (
-    <span className="inline-flex min-w-0 items-center gap-2.5 text-sm">
-      <span
-        aria-hidden="true"
-        className={`grid h-6 w-6 shrink-0 place-items-center rounded font-mono text-xs font-medium ${
-          a ? "bg-ink text-paper" : "border border-ink text-ink"
-        }`}
-      >
+    <span className="inline-flex min-w-0 items-center gap-2.5 rounded-full border border-line-strong bg-raised/60 py-1 pe-3.5 ps-1 text-sm">
+      <span aria-hidden="true" className={`${a ? "party-a" : "party-b"} h-6 w-6 rounded-full text-xs`}>
         {a ? "A" : "B"}
       </span>
       <span className="truncate font-medium text-ink" dir="auto">
         {name}
       </span>
-      <span className="text-muted">{NATIVE[lang]}</span>
+      <span aria-hidden="true" className="h-3 w-px bg-line-strong" />
+      <span className="whitespace-nowrap text-muted">{NATIVE[lang]}</span>
     </span>
   );
 }
@@ -239,7 +257,7 @@ function SpeakingWave({ on }: { on: boolean }) {
       {[0, 150, 300, 450].map((delay) => (
         <span
           key={delay}
-          className={`block h-4 w-[2px] rounded-full bg-muted ${on ? "animate-bar" : ""}`}
+          className={`block h-4 w-[2px] rounded-full bg-ink/70 ${on ? "animate-bar" : ""}`}
           style={{ animationDelay: `${delay}ms` }}
         />
       ))}

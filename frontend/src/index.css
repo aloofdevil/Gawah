@@ -7,15 +7,20 @@
   off-white ink, hairline rules. One sealing-wax red is kept for the three
   moments that matter: the mic is open, something is being corrected, the deal
   is sealed. Nothing else is coloured.
+
+  Surfaces step up in three quiet levels (paper → surface → raised), so cards
+  read as sheets laid on a desk rather than boxes drawn with borders.
 */
 :root {
   color-scheme: dark;
   --paper: 9 9 10;
-  --surface: 16 16 18;
-  --sunk: 23 23 26;
+  --surface: 17 17 19;
+  --raised: 24 24 27;
+  --sunk: 22 22 25;
   --ink: 236 235 230;
-  --muted: 142 142 148;
-  --line: 40 40 44;
+  --muted: 148 148 154;
+  --line: 38 38 42;
+  --line-strong: 58 58 64;
   --brand: 236 235 230;
   --brand-deep: 255 255 255;
   --brand-soft: 30 30 34;
@@ -41,6 +46,9 @@ body {
   @apply bg-paper font-sans text-ink antialiased;
   font-size: 17px;
   overflow-x: clip;
+  /* One faint warm glow at the top of the page, the colour of the seal. */
+  background-image: radial-gradient(60rem 28rem at 50% -12rem, rgb(var(--seal) / 0.09), transparent 70%);
+  background-repeat: no-repeat;
 }
 
 h1,
@@ -54,45 +62,83 @@ h3 {
 }
 
 :focus-visible {
-  outline: 2px solid rgb(var(--ink) / 0.7);
+  outline: 2px solid rgb(var(--ink) / 0.8);
   outline-offset: 2px;
 }
 
 @layer components {
   .card {
-    @apply rounded-lg border border-line bg-surface p-6;
+    @apply rounded-xl border border-line bg-surface p-6 shadow-sheet;
   }
   .btn {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-6 py-3 text-lg font-medium
-           transition-colors duration-200
-           disabled:cursor-not-allowed disabled:border-line disabled:bg-sunk disabled:text-muted;
+    @apply inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-lg px-6 py-3 text-lg font-medium
+           transition-[background-color,border-color,color,transform,box-shadow] duration-200 active:scale-[0.985]
+           disabled:pointer-events-none disabled:active:scale-100;
   }
   .btn-primary {
-    @apply btn bg-ink text-paper hover:bg-white;
+    @apply btn bg-ink text-paper shadow-[0_1px_0_rgb(255_255_255/0.4)_inset] hover:bg-white
+           disabled:bg-ink/10 disabled:text-ink/35 disabled:shadow-none;
+  }
+  .btn-seal {
+    @apply btn bg-seal text-white shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_8px_28px_-8px_rgb(var(--seal)/0.6)]
+           hover:brightness-110 disabled:bg-seal/20 disabled:text-white/50 disabled:shadow-none;
   }
   .btn-quiet {
-    @apply btn border border-line bg-transparent text-ink hover:border-muted hover:bg-sunk;
+    @apply btn border border-line-strong bg-raised/40 text-ink hover:border-muted/70 hover:bg-raised
+           disabled:border-line disabled:text-muted;
   }
   .btn-link {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 px-2 text-base text-muted
-           underline decoration-line underline-offset-4 transition-colors hover:text-ink hover:decoration-muted;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-2 text-base text-muted
+           underline decoration-line-strong underline-offset-4 transition-colors hover:text-ink hover:decoration-muted;
   }
   .field {
-    @apply w-full rounded-md border border-line bg-paper px-4 py-3 text-ink
-           transition-colors placeholder:text-muted/60 focus:border-muted focus:outline-none;
+    @apply w-full rounded-lg border border-line-strong bg-paper/70 px-4 py-3 text-ink
+           transition-[border-color,box-shadow] placeholder:text-muted/50
+           hover:border-muted/60 focus:border-ink/70 focus:outline-none focus:ring-4 focus:ring-ink/10;
   }
   .note {
-    @apply rounded-md border-s-2 px-4 py-3 text-base;
+    @apply flex items-start gap-3 rounded-lg border px-4 py-3 text-base;
   }
   .note-warn {
-    @apply note border-warn bg-warn-soft text-warn;
+    @apply note border-warn/25 bg-warn-soft text-warn;
   }
   .note-bad {
-    @apply note border-bad bg-bad-soft text-bad;
+    @apply note border-bad/25 bg-bad-soft text-bad;
   }
   .label {
     @apply text-sm text-muted;
   }
+  .eyebrow {
+    @apply font-mono text-[0.7rem] uppercase tracking-[0.14em] text-muted;
+  }
+  /* The record's serif headline. Tight only in Latin: Indic scripts carry marks
+     above and below the line, and Nastaliq needs room to slope. */
+  .display {
+    @apply font-display leading-[1.04] tracking-[-0.02em];
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-raised/60 px-3 py-1 text-sm text-ink;
+  }
+  /* A/B: A is filled, B is outlined — the same mark everywhere a party appears. */
+  .party-a {
+    @apply grid shrink-0 place-items-center rounded-md bg-ink font-mono font-medium text-paper;
+  }
+  .party-b {
+    @apply grid shrink-0 place-items-center rounded-md border border-ink font-mono font-medium text-ink;
+  }
+}
+
+/* Letter-spacing and capitals are Latin habits: spaced-out Devanagari breaks its
+   headstroke, and spaced-out Urdu stops joining. Every other script reads plain. */
+.eyebrow:not(:lang(en)) {
+  @apply font-sans text-xs normal-case tracking-normal;
+}
+.display:not(:lang(en)) {
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+.display:lang(ur) {
+  line-height: 1.9;
 }
 
 .no-scrollbar {
@@ -100,6 +146,25 @@ h3 {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Native selects, drawn to match the fields: our own chevron, on the reading side's end. */
+select.field,
+select.select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+  background-size: 1.1rem;
+  padding-inline-end: 2.75rem;
+}
+[dir="rtl"] select.field,
+[dir="rtl"] select.select {
+  background-position: left 0.9rem center;
+}
+select option {
+  background: rgb(var(--surface));
+  color: rgb(var(--ink));
 }
 
 @media (prefers-reduced-motion: reduce) {

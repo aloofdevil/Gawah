@@ -14,9 +14,8 @@ export default function TranscriptBox({ transcript, interim, listening }: Props)
   return (
     <div
       aria-live="polite"
-      className={`min-h-[4.5rem] border-s-2 bg-sunk px-4 py-3 text-speak leading-relaxed transition-colors duration-300 ${
-        listening ? "border-seal" : "border-line"
-      }`}
+      className={`min-h-[4.5rem] animate-fade rounded-lg border border-s-2 bg-paper/60 px-4 py-3 text-speak leading-relaxed
+                  transition-colors duration-300 ${listening ? "border-seal/30 border-s-seal" : "border-line border-s-line-strong"}`}
     >
       {transcript}
       {interim && <span className="text-muted">{transcript ? " " : ""}{interim}</span>}

@@ -18,6 +18,7 @@
 import { useCallback, useRef, useState } from "react";
 import { createDeal, sendConsent, sendUtterance, USE_MOCK } from "../api";
 import { useSTT } from "../hooks/useSTT";
+import AppHeader from "../components/AppHeader";
 import { useTTS } from "../hooks/useTTS";
 import Spinner from "../components/Spinner";
 import { LANG_LABEL, SPEECH_LOCALE } from "../types";
@@ -143,14 +144,16 @@ export default function Check() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
-      <h1 className="text-3xl font-bold tracking-tight text-brand-deep">Device check</h1>
-      <p className="mt-1 text-base text-muted">
+    <div className="min-h-screen">
+    <AppHeader languagePicker={false} />
+    <main className="mx-auto max-w-xl animate-fade px-4 pb-16 pt-8 sm:px-5 sm:pt-12">
+      <h1 className="display text-5xl text-ink">Device check</h1>
+      <p className="mt-3 text-base leading-relaxed text-muted">
         Two minutes, in the browser you plan to demo with. This is the only part of Gawah the
         automated checks cannot do for you.
       </p>
 
-      <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm">
+      <section className="mt-6 card p-5">
         <h2 className="text-lg font-semibold text-ink">This browser</h2>
         <div className="mt-2 text-base">
           <Row label="Can listen (Web Speech)">{stt.supported ? <Yes /> : <No />}</Row>
@@ -166,14 +169,14 @@ export default function Check() {
           <Row label="Talking to">{USE_MOCK ? "mock data" : "the real backend"}</Row>
         </div>
         {!stt.supported && (
-          <p className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-base text-warn">
+          <p className="mt-3 note-warn">
             No recogniser here — this is the Firefox and Safari path. The app stays usable by
             typing, which is the point, but the mic test below needs Chrome.
           </p>
         )}
       </section>
 
-      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+      <section className="mt-5 card p-5">
         <h2 className="text-lg font-semibold text-ink">Voices on this device</h2>
         <p className="mt-1 text-sm text-muted">
           A language with no voice falls back to showing the words very large. That is a working
@@ -205,8 +208,7 @@ export default function Check() {
                     type="button"
                     onClick={() => void tts.speak(SCRIPT[lang]!.say, lang)}
                     disabled={!known || missing || tts.speaking}
-                    className="min-h-11 rounded-lg border border-line px-4 py-2 text-sm text-ink
-                               disabled:opacity-40"
+                    className="btn-quiet min-h-11 px-4 py-2 text-sm"
                   >
                     Hear it
                   </button>
@@ -217,7 +219,7 @@ export default function Check() {
         </div>
       </section>
 
-      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+      <section className="mt-5 card p-5">
         <h2 className="text-lg font-semibold text-ink">Say the sentence</h2>
         <p className="mt-1 text-sm text-muted">
           Read each line out loud. Gawah shows you what it heard and the terms it pulled out —
@@ -234,7 +236,7 @@ export default function Check() {
                 <h3 className="font-semibold text-ink">{LANG_LABEL[lang]}</h3>
                 <span className="text-xs text-muted">{SPEECH_LOCALE[lang]}</span>
               </div>
-              <p className="mt-2 rounded-xl bg-sunk px-4 py-3 text-xl leading-snug text-ink">
+              <p className="mt-2 rounded-lg border border-line bg-paper/50 px-4 py-3 text-xl leading-snug text-ink">
                 {SCRIPT[lang]!.say}
               </p>
 
@@ -242,8 +244,7 @@ export default function Check() {
                 type="button"
                 onClick={() => (thisOne ? stt.stop() : listen(lang))}
                 disabled={!stt.supported || busy !== null || (stt.listening && !thisOne)}
-                className="mt-3 w-full rounded-xl bg-brand px-4 py-3 text-lg font-semibold
-                           text-brand-on disabled:opacity-40"
+                className={`mt-3 w-full py-3 ${thisOne ? "btn-seal" : "btn-primary"}`}
               >
                 {thisOne ? "Listening — tap to stop" : busy === lang ? "Checking…" : "Say it"}
               </button>
@@ -261,7 +262,7 @@ export default function Check() {
               )}
 
               {attempt && (
-                <div className="mt-3 rounded-xl border border-line p-4">
+                <div className="mt-3 rounded-lg border border-line bg-paper/40 p-4">
                   <p className="text-sm text-muted">It heard</p>
                   <p className="text-lg text-ink">{attempt.heard || "— nothing —"}</p>
 
@@ -306,22 +307,22 @@ export default function Check() {
         })}
       </section>
 
-      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+      <section className="mt-5 card p-5">
         <h2 className="text-lg font-semibold text-ink">Report</h2>
         <p className="mt-1 text-sm text-muted">Paste this into the group chat.</p>
-        <pre className="mt-3 overflow-x-auto rounded-xl bg-stone-900 p-4 text-sm leading-relaxed text-stone-100">
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-line bg-paper p-4 text-sm leading-relaxed text-ink/90">
           {report}
         </pre>
         <button
           type="button"
           onClick={copyReport}
-          className="mt-3 w-full rounded-xl border border-line px-4 py-3 text-lg
-                     font-semibold text-ink"
+          className="btn-quiet mt-3 w-full"
         >
           {copied ? "Copied" : "Copy report"}
         </button>
       </section>
     </main>
+    </div>
   );
 }
 

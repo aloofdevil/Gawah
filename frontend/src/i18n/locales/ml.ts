@@ -89,6 +89,13 @@ export const ml: Locale = {
     verifyParties: "{a}, {b} · സീൽ {at}",
     backHome: "← ഗവാഹിലേക്ക് മടങ്ങുക",
     notReceipt: "ഈ ഫയൽ ഗവാഹ് രസീതല്ല.",
+    languagesCount: "{n} ഭാഷകൾ",
+    agreementsCount: "{n} തരം കരാറുകൾ",
+    sealBadge: "മാറ്റം കാണിക്കുന്ന മുദ്ര",
+    copy: "പകർത്തുക",
+    copied: "പകർത്തി",
+    dropReceipt: "അല്ലെങ്കിൽ ഫയൽ ഇവിടെ ഇടുക",
+    deviceCheck: "ഉപകരണ പരിശോധന",
   },
   party: {
     consent: "{name}, ഈ കരാർ രേഖപ്പെടുത്താൻ നിങ്ങൾ സമ്മതിക്കുന്നുണ്ടോ? അതെ അല്ലെങ്കിൽ ഇല്ല എന്ന് പറയൂ.",

@@ -105,6 +105,13 @@ export const en = {
     verifyParties: "{a} and {b} · sealed {at}",
     backHome: "← Back to Gawah",
     notReceipt: "That file is not a Gawah receipt.",
+    languagesCount: "{n} languages",
+    agreementsCount: "{n} kinds of agreement",
+    sealBadge: "Tamper-evident seal",
+    copy: "Copy",
+    copied: "Copied",
+    dropReceipt: "or drop the file here",
+    deviceCheck: "Device check",
   },
   party: {
     consent: "{name}, do you agree to record this deal? Say yes or no.",

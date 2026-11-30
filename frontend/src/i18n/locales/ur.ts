@@ -89,6 +89,13 @@ export const ur: Locale = {
     verifyParties: "{a} اور {b} · مہر {at}",
     backHome: "→ گواہ پر واپس",
     notReceipt: "یہ فائل گواہ کی رسید نہیں ہے۔",
+    languagesCount: "{n} زبانیں",
+    agreementsCount: "{n} طرح کے معاہدے",
+    sealBadge: "چھیڑ چھاڑ پکڑنے والی مہر",
+    copy: "کاپی کریں",
+    copied: "کاپی ہو گیا",
+    dropReceipt: "یا فائل یہاں چھوڑیں",
+    deviceCheck: "ڈیوائس جانچ",
   },
   party: {
     consent: "{name}، کیا آپ یہ سودا ریکارڈ کرنے کے لیے تیار ہیں؟ ہاں یا نہیں کہیے۔",

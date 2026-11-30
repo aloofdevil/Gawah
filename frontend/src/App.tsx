@@ -15,7 +15,8 @@ import {
   sendUtterance,
   uploadAudio,
 } from "./api";
-import AppHeader from "./components/AppHeader";
+import AppHeader, { AppFooter } from "./components/AppHeader";
+import { Check, Refresh, ScenarioIcon, Seal, Stop } from "./components/Icons";
 import Progress from "./components/Progress";
 import ScenarioNav from "./components/ScenarioNav";
 import { findField, showValue, useScenarios } from "./catalogue";
@@ -326,21 +327,32 @@ export default function App() {
   }, [pendingSwitch, restart, tts]);
 
   const party = partyForStep(step);
+  // Once a deal exists its terms sit beside the conversation (wide screens) or
+  // under it (everything narrower), filling in as they are said.
+  const hasRecord = Boolean(deal) && step !== "SETUP";
   const showButtons = state.unclearTries >= MAX_UNCLEAR_TRIES;
   const unclear = state.unclearTries > 0;
 
   return (
     <ServerSttContext.Provider value={config?.stt === "sarvam"}>
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
     <AppHeader />
-    <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5 lg:grid lg:grid-cols-[17rem_minmax(0,38rem)] lg:justify-center lg:gap-12 lg:pt-8">
-      <ScenarioNav
-        scenarios={catalogue.scenarios}
-        failed={catalogue.failed}
-        active={activeId}
-        onPick={pickScenario}
-      />
-    <main className="w-full pb-32 pt-4 lg:pt-0">
+    <div
+      className={`mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 sm:px-6 lg:grid lg:content-start lg:justify-center lg:gap-x-10 lg:pt-10 ${
+        hasRecord
+          ? "lg:grid-cols-[15rem_minmax(0,40rem)] xl:grid-cols-[15rem_minmax(0,40rem)_minmax(0,21rem)]"
+          : "lg:grid-cols-[15rem_minmax(0,42rem)] xl:gap-x-16"
+      }`}
+    >
+      <div className="lg:row-span-2">
+        <ScenarioNav
+          scenarios={catalogue.scenarios}
+          failed={catalogue.failed}
+          active={activeId}
+          onPick={pickScenario}
+        />
+      </div>
+    <main className="w-full min-w-0 pt-6 lg:pt-0">
       <div className="mb-6">
         <ProviderBanner
           config={config}
@@ -356,12 +368,19 @@ export default function App() {
         <section
           role="alertdialog"
           aria-labelledby="switch-title"
-          className="mb-6 animate-fade rounded-lg border border-line border-s-2 border-s-seal bg-sunk p-5"
+          className="mb-6 animate-rise rounded-xl border border-seal/30 bg-raised p-5 shadow-sheet"
         >
-          <h2 id="switch-title" className="text-xl font-semibold text-ink">
-            {t("switchTitle", { name: pendingScenario.name })}
-          </h2>
-          <p className="mt-1 text-base text-muted">{t("switchBody")}</p>
+          <div className="flex items-start gap-4">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-seal/30 bg-seal-soft text-seal-ink">
+              <ScenarioIcon id={pendingScenario.id} emoji={pendingScenario.icon} />
+            </span>
+            <div className="min-w-0">
+              <h2 id="switch-title" className="text-xl font-semibold leading-snug text-ink">
+                {t("switchTitle", { name: pendingScenario.name })}
+              </h2>
+              <p className="mt-1 text-base text-muted">{t("switchBody")}</p>
+            </div>
+          </div>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -383,13 +402,24 @@ export default function App() {
 
       <Progress step={step} />
 
-      {step === "SETUP" && <Setup busy={busy} scenario={activeScenario} onStart={start} />}
+      {step === "SETUP" && (
+        <Setup
+          busy={busy}
+          scenario={activeScenario}
+          scenarioCount={catalogue.scenarios?.length ?? null}
+          onStart={start}
+        />
+      )}
 
       {step === "STOPPED" && (
-        <section className="card animate-fade">
-          <h2 className="text-speak font-semibold">{t("dealStopped")}</h2>
-          <p className="mt-2 text-lg text-muted">{t("dealStoppedBody")}</p>
-          <button type="button" onClick={() => restart()} className="btn-primary mt-6 w-full py-4">
+        <section className="card animate-fade text-center sm:p-10">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full border border-line-strong bg-raised text-muted">
+            <Stop className="h-7 w-7" />
+          </span>
+          <h2 className="display mt-5 text-4xl text-ink">{t("dealStopped")}</h2>
+          <p className="mx-auto mt-2 max-w-md text-lg text-muted">{t("dealStoppedBody")}</p>
+          <button type="button" onClick={() => restart()} className="btn-primary mt-8 w-full py-4">
+            <Refresh className="h-5 w-5" />
             {t("startAgain")}
           </button>
         </section>
@@ -463,57 +493,61 @@ export default function App() {
         (deal.seal ? (
           <Sealed deal={deal} onRestart={() => restart()} />
         ) : (
-          <section className="card animate-fade">
-            <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2" aria-hidden="true">
-              {(["a", "b"] as const).map((p) => (
-                <span key={p} className="flex items-center gap-2 text-sm text-ink">
-                  <span
-                    className={`grid h-6 w-6 place-items-center rounded font-mono text-xs ${
-                      p === "a" ? "bg-ink text-paper" : "border border-ink"
-                    }`}
-                  >
+          <section className="card relative animate-fade overflow-hidden sm:p-8">
+            <div className="mb-6 grid grid-cols-2 gap-3" aria-hidden="true">
+              {(["a", "b"] as const).map((p, i) => (
+                <span
+                  key={p}
+                  className="flex min-w-0 animate-rise items-center gap-3 rounded-xl border border-good/25 bg-good-soft px-3 py-3"
+                  style={{ animationDelay: `${i * 120}ms` }}
+                >
+                  <span className={`${p === "a" ? "party-a" : "party-b"} h-8 w-8 rounded-full text-sm`}>
                     {p.toUpperCase()}
                   </span>
-                  {deal.parties[p].name}
-                  <svg viewBox="0 0 24 24" className="h-4 w-4 text-good" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" />
-                  </svg>
+                  <span className="min-w-0 flex-1 truncate font-medium text-ink" dir="auto">
+                    {deal.parties[p].name}
+                  </span>
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-good text-paper">
+                    <Check className="h-4 w-4" />
+                  </span>
                 </span>
               ))}
             </div>
-            <h2 className="text-speak font-semibold">{t("bothSaidYes")}</h2>
-            <p className="mt-2 text-lg text-muted">
+            <h2 className="display text-[2.6rem] text-ink">{t("bothSaidYes")}</h2>
+            <p className="mt-3 text-lg leading-relaxed text-muted">
               {t("bothSaidYesBody", { a: deal.parties.a.name, b: deal.parties.b.name })}
             </p>
             <button
               type="button"
               onClick={seal}
               disabled={busy}
-              className="btn-primary mt-6 w-full py-5 text-speak"
+              className="btn-seal mt-8 w-full py-5 text-speak"
             >
               {busy ? (
                 <span className="inline-flex items-center gap-3">
                   <Spinner /> {t("sealing")}
                 </span>
               ) : (
-                t("sealDeal")
+                <>
+                  <Seal className="h-7 w-7" />
+                  {t("sealDeal")}
+                </>
               )}
             </button>
           </section>
         ))}
 
-      {deal && step !== "SETUP" && <TermsTable deal={deal} scenarios={catalogue.scenarios} />}
-
-      {deal && step !== "SETUP" && step !== "SEALED" && (
+      {deal && step !== "SETUP" && step !== "SEALED" && step !== "STOPPED" && (
         <button
           type="button"
           onClick={() => {
             tts.cancel();
             restart();
           }}
-          className="btn-link mt-6 w-full text-muted"
+          className="btn-link mt-4 w-full text-muted no-underline hover:text-ink"
         >
-          {t("startOver")}
+          <Refresh className="h-4 w-4" />
+          <span className="underline decoration-line-strong underline-offset-4">{t("startOver")}</span>
         </button>
       )}
 
@@ -524,7 +558,13 @@ export default function App() {
         />
       )}
     </main>
+      {hasRecord && deal && (
+        <aside className="mt-8 min-w-0 lg:col-start-2 xl:col-start-3 xl:row-start-1 xl:mt-0 xl:self-start xl:sticky xl:top-24">
+          <TermsTable deal={deal} scenarios={catalogue.scenarios} />
+        </aside>
+      )}
     </div>
+    <AppFooter />
     </div>
     </ServerSttContext.Provider>
   );
@@ -534,28 +574,62 @@ export default function App() {
 function TermsTable({ deal, scenarios }: { deal: Deal; scenarios: Scenario[] | null }) {
   const { t } = useI18n();
   const scenario = scenarios?.find((s) => s.id === deal.deal_type);
+  const entries = Object.entries(deal.terms);
+  const settled = entries.filter(([, value]) => value !== null).length;
+  const sealed = deal.status === "sealed";
   return (
-    <section className="mt-8">
-      <h3 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-3 text-base font-medium text-ink">
-        {t("termsSoFar")}
-        {scenario && <span className="text-sm font-normal text-muted">{scenario.name}</span>}
-        <span className={`ms-auto font-mono text-xs ${deal.status === "sealed" ? "text-seal-ink" : "text-muted"}`}>
-          {t(`status_${deal.status}`)}
-        </span>
-      </h3>
-      <dl className="text-base">
-        {Object.entries(deal.terms).map(([field, value]) => {
+    <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-sheet">
+      <header className="border-b border-line px-5 pb-4 pt-4">
+        <div className="flex items-center gap-3">
+          <h3 className="text-base font-medium text-ink">{t("termsSoFar")}</h3>
+          <span
+            className={`ms-auto inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[0.7rem] ${
+              sealed ? "border-seal/40 bg-seal-soft text-seal-ink" : "border-line-strong text-muted"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${sealed ? "bg-seal" : "animate-pulse bg-warn"}`}
+            />
+            {t(`status_${deal.status}`)}
+          </span>
+        </div>
+        {scenario && (
+          <p className="mt-1.5 flex items-center gap-2 text-sm text-muted">
+            <ScenarioIcon id={scenario.id} emoji={scenario.icon} className="h-4 w-4" />
+            {scenario.name}
+          </p>
+        )}
+        <div className="mt-3 flex items-center gap-3" aria-hidden="true">
+          <span className="h-1 flex-1 overflow-hidden rounded-full bg-line-strong">
+            <span
+              className={`block h-full rounded-full transition-[width] duration-700 ease-out ${sealed ? "bg-seal" : "bg-ink"}`}
+              style={{ width: `${entries.length ? (settled / entries.length) * 100 : 0}%` }}
+            />
+          </span>
+          <span className="font-mono text-xs tabular-nums text-muted">
+            {settled}/{entries.length}
+          </span>
+        </div>
+      </header>
+      <dl className="divide-y divide-line text-[0.95rem]">
+        {entries.map(([field, value]) => {
           const spec = scenario?.fields.find((f) => f.id === field) ?? findField(scenarios, field);
+          const said = value !== null;
           return (
-            <div key={field} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-6 border-b border-line py-2.5">
+            <div key={field} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-x-3 px-5 py-2.5">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 translate-y-[-0.15em] rounded-full transition-colors duration-500 ${
+                  said ? (sealed ? "bg-seal" : "bg-good") : "border border-muted/50"
+                }`}
+              />
               <dt className="text-muted">{spec?.label ?? field.replace(/_/g, " ")}</dt>
               <dd
                 key={String(value)}
-                className={`${
-                  value === null ? "text-muted/50" : "animate-fade font-medium text-ink"
-                }`}
+                className={`text-end ${said ? "animate-fade font-medium text-ink" : "text-sm italic text-muted/50"}`}
               >
-                {value === null ? t("notSaidYet") : `${showValue(spec, value)}`}
+                {said ? `${showValue(spec, value)}` : t("notSaidYet")}
               </dd>
             </div>
           );

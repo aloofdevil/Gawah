@@ -38,7 +38,10 @@ export default function Speak({ deal, tts, busy, onSubmit, onAudio }: Props) {
       speaker={{ name, party: "a" }}
     >
       {example && (
-        <p className="mt-5 border-s-2 border-line ps-4 text-base text-muted" {...langProps(lang)}>
+        <p
+          className="mt-5 rounded-lg border border-dashed border-line-strong px-4 py-3 text-base leading-relaxed text-muted"
+          {...langProps(lang)}
+        >
           {say(lang, "example", { text: example })}
         </p>
       )}

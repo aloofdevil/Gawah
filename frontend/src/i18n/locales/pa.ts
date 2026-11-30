@@ -89,6 +89,13 @@ export const pa: Locale = {
     verifyParties: "{a} ਅਤੇ {b} · ਸੀਲ {at}",
     backHome: "← ਗਵਾਹ 'ਤੇ ਵਾਪਸ",
     notReceipt: "ਇਹ ਫ਼ਾਈਲ ਗਵਾਹ ਦੀ ਰਸੀਦ ਨਹੀਂ ਹੈ।",
+    languagesCount: "{n} ਭਾਸ਼ਾਵਾਂ",
+    agreementsCount: "{n} ਕਿਸਮ ਦੇ ਸਮਝੌਤੇ",
+    sealBadge: "ਛੇੜਛਾੜ ਫੜਨ ਵਾਲੀ ਮੋਹਰ",
+    copy: "ਕਾਪੀ ਕਰੋ",
+    copied: "ਕਾਪੀ ਹੋ ਗਿਆ",
+    dropReceipt: "ਜਾਂ ਫ਼ਾਈਲ ਇੱਥੇ ਛੱਡੋ",
+    deviceCheck: "ਡਿਵਾਈਸ ਜਾਂਚ",
   },
   party: {
     consent: "{name}, ਕੀ ਤੁਸੀਂ ਇਹ ਸੌਦਾ ਦਰਜ ਕਰਨ ਲਈ ਤਿਆਰ ਹੋ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।",
