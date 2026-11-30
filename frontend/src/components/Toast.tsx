@@ -25,15 +25,15 @@ export default function Toast({ message, onDismiss, timeout = 6000 }: Props) {
       className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
       <div
-        className="mx-auto flex max-w-xl items-start gap-3 rounded-2xl bg-stone-900 px-5 py-4
-                   text-white shadow-xl"
+        className="mx-auto flex max-w-xl animate-fade items-start gap-3 rounded-lg border border-line border-s-seal border-s-2 bg-sunk px-5 py-4
+                   text-ink"
       >
         <p className="flex-1 text-base leading-snug">{message}</p>
         <button
           type="button"
           onClick={onDismiss}
           aria-label={t("dismiss")}
-          className="-mr-1 -mt-1 rounded-lg px-2 py-1 text-xl leading-none text-stone-300"
+          className="-me-2 -mt-2 grid h-11 w-11 place-items-center rounded-xl text-2xl leading-none text-muted transition-colors hover:bg-brand-soft hover:text-ink"
         >
           ×
         </button>

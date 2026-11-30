@@ -37,57 +37,60 @@ export default function Setup({ busy, scenario, onStart }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} className="animate-fade">
+      <h1 className="max-w-[18ch] text-4xl font-semibold leading-[1.1] tracking-tight text-ink sm:text-5xl">
+        {t("tagline")}
+      </h1>
+
       {scenario && (
-        <section className="rounded-2xl border border-teal-200 bg-teal-50 p-5">
-          <h2 className="flex items-center gap-3 text-xl font-semibold text-teal-900">
-            <span aria-hidden="true" className="text-3xl">
-              {scenario.icon}
-            </span>
-            {scenario.name}
-          </h2>
-          <p className="mt-1 text-base text-teal-900/80">{scenario.description}</p>
-          <p className="mt-4 text-sm font-semibold uppercase tracking-wide text-teal-800">
-            {t("whatWillBeAgreed")}
-          </p>
-          <ul className="mt-2 flex flex-wrap gap-2">
+        <section className="mt-8 border-y border-line py-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <h2 className="text-2xl font-semibold text-ink">{scenario.name}</h2>
+            <p className="text-sm text-muted">
+              {scenario.roles.a.label} · {scenario.roles.b.label}
+            </p>
+          </div>
+          <p className="mt-1 text-base leading-snug text-muted">{scenario.description}</p>
+
+          <p className="label mt-6">{t("whatWillBeAgreed")}</p>
+          <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-base text-ink">
             {scenario.fields.map((field) => (
-              <li key={field.id} className="rounded-full bg-white px-3 py-1 text-sm text-teal-900">
+              <li key={field.id} className="flex items-center gap-2">
+                <span aria-hidden="true" className="h-1 w-1 rounded-full bg-seal" />
                 {field.label}
               </li>
             ))}
           </ul>
+
+          <HowItWorks />
         </section>
       )}
 
-      <p className="text-lg text-stone-600">{t("setupIntro")}</p>
+      <p className="mt-8 text-lg leading-snug text-muted">{t("setupIntro")}</p>
 
-      <PartyFields
-        party="a"
-        heading={t("speaksTerms", { role: scenario?.roles.a.label ?? "" })}
-        namePlaceholder={t("namePlaceholderA")}
-        name={nameA}
-        lang={langA}
-        onName={setNameA}
-        onLang={setLangA}
-      />
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <PartyFields
+          party="a"
+          heading={t("speaksTerms", { role: scenario?.roles.a.label ?? "" })}
+          namePlaceholder={t("namePlaceholderA")}
+          name={nameA}
+          lang={langA}
+          onName={setNameA}
+          onLang={setLangA}
+        />
 
-      <PartyFields
-        party="b"
-        heading={t("agrees", { role: scenario?.roles.b.label ?? "" })}
-        namePlaceholder={t("namePlaceholderB")}
-        name={nameB}
-        lang={langB}
-        onName={setNameB}
-        onLang={setLangB}
-      />
+        <PartyFields
+          party="b"
+          heading={t("agrees", { role: scenario?.roles.b.label ?? "" })}
+          namePlaceholder={t("namePlaceholderB")}
+          name={nameB}
+          lang={langB}
+          onName={setNameB}
+          onLang={setLangB}
+        />
+      </div>
 
-      <button
-        type="submit"
-        disabled={!ready || busy}
-        className="w-full rounded-2xl bg-teal-700 px-6 py-5 text-speak font-semibold text-white
-                   disabled:bg-stone-300 disabled:text-stone-500"
-      >
+      <button type="submit" disabled={!ready || busy} className="btn-primary mt-6 w-full py-5 text-xl">
         {busy ? (
           <span className="inline-flex items-center gap-3">
             <Spinner /> {t("starting")}
@@ -97,6 +100,24 @@ export default function Setup({ busy, scenario, onStart }: Props) {
         )}
       </button>
     </form>
+  );
+}
+
+/** Consent, speak, read back, seal: the whole journey on one line. */
+function HowItWorks() {
+  const { t } = useI18n();
+  const steps = ["stepConsent", "stepSpeak", "stepReadback", "stepSealed"] as const;
+  return (
+    <ol className="mt-6 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      {steps.map((key, i) => (
+        <li key={key} className="min-w-0 border-t border-line pt-2">
+          <span className={`block font-mono text-xs ${i === steps.length - 1 ? "text-seal-ink" : "text-muted"}`}>
+            {i + 1}
+          </span>
+          <span className="block truncate text-sm text-ink">{t(key)}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -112,12 +133,23 @@ interface PartyFieldsProps {
 
 function PartyFields({ party, heading, namePlaceholder, name, lang, onName, onLang }: PartyFieldsProps) {
   const { t } = useI18n();
+  const a = party === "a";
   return (
-    <fieldset className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5">
-      <legend className="px-2 text-base font-semibold text-stone-600">{heading}</legend>
+    <fieldset className="card space-y-4 p-5 transition-colors focus-within:border-muted">
+      <legend className="sr-only">{heading}</legend>
+      <div aria-hidden="true" className="flex items-center gap-3">
+        <span
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded font-mono text-sm font-medium ${
+            a ? "bg-ink text-paper" : "border border-ink text-ink"
+          }`}
+        >
+          {a ? "A" : "B"}
+        </span>
+        <span className="text-base font-medium leading-tight text-ink">{heading}</span>
+      </div>
 
       <label className="block">
-        <span className="text-base text-stone-600">{t("name")}</span>
+        <span className="label">{t("name")}</span>
         <input
           name={`name_${party}`}
           value={name}
@@ -126,19 +158,17 @@ function PartyFields({ party, heading, namePlaceholder, name, lang, onName, onLa
           autoComplete="off"
           onChange={(event) => onName(event.target.value)}
           placeholder={namePlaceholder}
-          className="mt-1 w-full rounded-xl border border-stone-300 px-4 py-4 text-speak
-                     focus:border-teal-600 focus:outline-none"
+          className="field mt-1.5 py-3.5 text-2xl"
         />
       </label>
 
       <label className="block">
-        <span className="text-base text-stone-600">{t("language")}</span>
+        <span className="label">{t("language")}</span>
         <select
           name={`lang_${party}`}
           value={lang}
           onChange={(event) => onLang(event.target.value as Lang)}
-          className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-4 py-4 text-speak
-                     focus:border-teal-600 focus:outline-none"
+          className="field mt-1.5 py-3.5 text-xl"
         >
           {LANG_CODES.map((value) => (
             <option key={value} value={value}>

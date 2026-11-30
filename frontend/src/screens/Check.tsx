@@ -64,18 +64,18 @@ function gradeAttempt(attempt: Attempt, lang: Lang): { verdict: Verdict; wrong: 
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-stone-100 py-2 last:border-0">
-      <span className="text-stone-500">{label}</span>
-      <span className="text-right font-medium text-stone-800">{children}</span>
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-2 last:border-0">
+      <span className="text-muted">{label}</span>
+      <span className="text-right font-medium text-ink">{children}</span>
     </div>
   );
 }
 
 function Yes() {
-  return <span className="text-teal-700">yes</span>;
+  return <span className="text-brand-deep">yes</span>;
 }
 function No() {
-  return <span className="text-red-600">no</span>;
+  return <span className="text-bad">no</span>;
 }
 
 export default function Check() {
@@ -143,14 +143,14 @@ export default function Check() {
 
   return (
     <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
-      <h1 className="text-3xl font-bold tracking-tight text-teal-800">Device check</h1>
-      <p className="mt-1 text-base text-stone-500">
+      <h1 className="text-3xl font-bold tracking-tight text-brand-deep">Device check</h1>
+      <p className="mt-1 text-base text-muted">
         Two minutes, in the browser you plan to demo with. This is the only part of Gawah the
         automated checks cannot do for you.
       </p>
 
-      <section className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-stone-800">This browser</h2>
+      <section className="mt-6 rounded-2xl bg-surface p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-ink">This browser</h2>
         <div className="mt-2 text-base">
           <Row label="Can listen (Web Speech)">{stt.supported ? <Yes /> : <No />}</Row>
           <Row label="Can speak (speechSynthesis)">
@@ -165,16 +165,16 @@ export default function Check() {
           <Row label="Talking to">{USE_MOCK ? "mock data" : "the real backend"}</Row>
         </div>
         {!stt.supported && (
-          <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-base text-amber-900">
+          <p className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-base text-warn">
             No recogniser here — this is the Firefox and Safari path. The app stays usable by
             typing, which is the point, but the mic test below needs Chrome.
           </p>
         )}
       </section>
 
-      <section className="mt-5 rounded-2xl bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-stone-800">Voices on this device</h2>
-        <p className="mt-1 text-sm text-stone-500">
+      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-ink">Voices on this device</h2>
+        <p className="mt-1 text-sm text-muted">
           A language with no voice falls back to showing the words very large. That is a working
           path, not a failure — but it is worth knowing which one you are demoing. Chrome adds its
           remote voices a moment after the device&rsquo;s own, so this waits before saying no.
@@ -186,22 +186,22 @@ export default function Check() {
             return (
               <div
                 key={lang}
-                className="flex items-center justify-between gap-3 border-b border-stone-100 py-2 last:border-0"
+                className="flex items-center justify-between gap-3 border-b border-line py-2 last:border-0"
               >
-                <span className="text-stone-700">{LANG_LABEL[lang]}</span>
+                <span className="text-ink">{LANG_LABEL[lang]}</span>
                 <span className="flex items-center gap-3">
                   {!known ? (
-                    <span className="text-stone-400">checking…</span>
+                    <span className="text-muted">checking…</span>
                   ) : missing ? (
-                    <span className="text-amber-700">no voice — big text</span>
+                    <span className="text-warn">no voice — big text</span>
                   ) : (
-                    <span className="text-teal-700">voice found</span>
+                    <span className="text-brand-deep">voice found</span>
                   )}
                   <button
                     type="button"
                     onClick={() => void tts.speak(SCRIPT[lang]!.say, lang)}
                     disabled={!known || missing || tts.speaking}
-                    className="min-h-11 rounded-lg border border-stone-300 px-4 py-2 text-sm text-stone-700
+                    className="min-h-11 rounded-lg border border-line px-4 py-2 text-sm text-ink
                                disabled:opacity-40"
                   >
                     Hear it
@@ -213,9 +213,9 @@ export default function Check() {
         </div>
       </section>
 
-      <section className="mt-5 rounded-2xl bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-stone-800">Say the sentence</h2>
-        <p className="mt-1 text-sm text-stone-500">
+      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-ink">Say the sentence</h2>
+        <p className="mt-1 text-sm text-muted">
           Read each line out loud. Gawah shows you what it heard and the terms it pulled out —
           all three must come back 800 a day, every Saturday, starting tomorrow.
         </p>
@@ -225,12 +225,12 @@ export default function Check() {
           const grade = attempt ? gradeAttempt(attempt, lang) : null;
           const thisOne = stt.listening && activeLang.current === lang;
           return (
-            <div key={lang} className="mt-4 border-t border-stone-100 pt-4 first:border-0">
+            <div key={lang} className="mt-4 border-t border-line pt-4 first:border-0">
               <div className="flex items-baseline justify-between gap-3">
-                <h3 className="font-semibold text-stone-800">{LANG_LABEL[lang]}</h3>
-                <span className="text-xs text-stone-400">{SPEECH_LOCALE[lang]}</span>
+                <h3 className="font-semibold text-ink">{LANG_LABEL[lang]}</h3>
+                <span className="text-xs text-muted">{SPEECH_LOCALE[lang]}</span>
               </div>
-              <p className="mt-2 rounded-xl bg-stone-50 px-4 py-3 text-xl leading-snug text-stone-800">
+              <p className="mt-2 rounded-xl bg-sunk px-4 py-3 text-xl leading-snug text-ink">
                 {SCRIPT[lang]!.say}
               </p>
 
@@ -238,40 +238,40 @@ export default function Check() {
                 type="button"
                 onClick={() => (thisOne ? stt.stop() : listen(lang))}
                 disabled={!stt.supported || busy !== null || (stt.listening && !thisOne)}
-                className="mt-3 w-full rounded-xl bg-teal-700 px-4 py-3 text-lg font-semibold
-                           text-white disabled:opacity-40"
+                className="mt-3 w-full rounded-xl bg-brand px-4 py-3 text-lg font-semibold
+                           text-brand-on disabled:opacity-40"
               >
                 {thisOne ? "Listening — tap to stop" : busy === lang ? "Checking…" : "Say it"}
               </button>
 
               {thisOne && stt.interim && (
-                <p className="mt-2 text-base italic text-stone-400">{stt.interim}</p>
+                <p className="mt-2 text-base italic text-muted">{stt.interim}</p>
               )}
               {thisOne && !stt.interim && (
-                <p className="mt-2 text-base text-stone-400">
+                <p className="mt-2 text-base text-muted">
                   Listening. It stops on its own after a short pause.
                 </p>
               )}
               {stt.error && activeLang.current === lang && !attempt && (
-                <p className="mt-2 text-base text-red-700">{stt.error}</p>
+                <p className="mt-2 text-base text-bad">{stt.error}</p>
               )}
 
               {attempt && (
-                <div className="mt-3 rounded-xl border border-stone-200 p-4">
-                  <p className="text-sm text-stone-500">It heard</p>
-                  <p className="text-lg text-stone-900">{attempt.heard || "— nothing —"}</p>
+                <div className="mt-3 rounded-xl border border-line p-4">
+                  <p className="text-sm text-muted">It heard</p>
+                  <p className="text-lg text-ink">{attempt.heard || "— nothing —"}</p>
 
                   {busy === lang && (
-                    <p className="mt-3 inline-flex items-center gap-2 text-stone-500">
+                    <p className="mt-3 inline-flex items-center gap-2 text-muted">
                       <Spinner /> extracting…
                     </p>
                   )}
 
-                  {attempt.error && <p className="mt-3 text-base text-red-700">{attempt.error}</p>}
+                  {attempt.error && <p className="mt-3 text-base text-bad">{attempt.error}</p>}
 
                   {attempt.terms && grade && (
                     <>
-                      <p className="mt-3 text-sm text-stone-500">It understood</p>
+                      <p className="mt-3 text-sm text-muted">It understood</p>
                       <div className="text-base">
                         <Row label="rate">{String(attempt.terms.rate)}</Row>
                         <Row label="unit">{String(attempt.terms.unit)}</Row>
@@ -281,10 +281,10 @@ export default function Check() {
                       <p
                         className={`mt-3 rounded-lg px-3 py-2 text-base ${
                           grade.verdict === "good"
-                            ? "bg-teal-50 text-teal-900"
+                            ? "bg-brand-soft text-brand-deep"
                             : grade.verdict === "partial"
-                              ? "bg-amber-50 text-amber-900"
-                              : "bg-red-50 text-red-900"
+                              ? "bg-warn-soft text-warn"
+                              : "bg-bad-soft text-bad"
                         }`}
                       >
                         {grade.verdict === "good" && "All four terms correct. This language works."}
@@ -302,17 +302,17 @@ export default function Check() {
         })}
       </section>
 
-      <section className="mt-5 rounded-2xl bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-stone-800">Report</h2>
-        <p className="mt-1 text-sm text-stone-500">Paste this into the group chat.</p>
+      <section className="mt-5 rounded-2xl bg-surface p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-ink">Report</h2>
+        <p className="mt-1 text-sm text-muted">Paste this into the group chat.</p>
         <pre className="mt-3 overflow-x-auto rounded-xl bg-stone-900 p-4 text-sm leading-relaxed text-stone-100">
           {report}
         </pre>
         <button
           type="button"
           onClick={copyReport}
-          className="mt-3 w-full rounded-xl border border-stone-300 px-4 py-3 text-lg
-                     font-semibold text-stone-700"
+          className="mt-3 w-full rounded-xl border border-line px-4 py-3 text-lg
+                     font-semibold text-ink"
         >
           {copied ? "Copied" : "Copy report"}
         </button>

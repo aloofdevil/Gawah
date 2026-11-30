@@ -41,9 +41,10 @@ export default function Correction({ deal, from, tts, busy, onSubmit, onAudio }:
       placeholder={wage ? say(lang, "correctionPlaceholder") : "…"}
       onSubmit={onSubmit}
       onAudio={onAudio}
+      speaker={{ name: objector, party: from }}
     >
-      <p className="mt-5 text-base text-stone-500">{t("correctionBody", { name: objector })}</p>
-      <p className="mt-2 text-base text-stone-500" {...langProps(lang)}>
+      <p className="mt-5 text-base text-muted">{t("correctionBody", { name: objector })}</p>
+      <p className="mt-2 border-s-2 border-seal ps-4 text-base text-seal-ink" {...langProps(lang)}>
         {wage ? say(lang, "correctionExample") : say(lang, "correctionGeneric")}
       </p>
     </VoiceStep>

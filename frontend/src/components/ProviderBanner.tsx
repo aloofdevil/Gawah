@@ -29,17 +29,16 @@ export default function ProviderBanner({ config, sttSupported, missingVoices }: 
   }
 
   return (
-    <div className="mt-2 space-y-2">
-      <p className="inline-block rounded-full bg-stone-200 px-3 py-1 text-sm text-stone-700">
+    <div className="space-y-2">
+      <p className="flex items-center gap-2 font-mono text-xs text-muted">
+        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${config ? "bg-good" : "bg-muted"}`} />
         {parts.join(" · ")}
       </p>
 
-      {!sttSupported && (
-        <p className="rounded-xl bg-amber-100 px-4 py-3 text-base text-amber-900">{t("cannotListen")}</p>
-      )}
+      {!sttSupported && <p className="note-warn">{t("cannotListen")}</p>}
 
       {missingVoices.length > 0 && (
-        <p className="rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <p className="note-warn text-sm">
           {t("missingVoice", { langs: missingVoices.map((lang) => VOICE_NAME[lang]).join(" / ") })}
         </p>
       )}

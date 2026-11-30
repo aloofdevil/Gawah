@@ -13,9 +13,9 @@ import { useSTT } from "../hooks/useSTT";
 import { transcribeOnServer } from "../api";
 import { ServerSttContext } from "../speechConfig";
 import { useI18n } from "../i18n";
-import { langProps } from "../i18n/languages";
+import { langProps, LANGUAGES } from "../i18n/languages";
 import type { UseTTS } from "../hooks/useTTS";
-import type { Lang } from "../types";
+import type { Lang, PartyId } from "../types";
 
 interface Props {
   /** Spoken aloud and shown large, in this party's language. */
@@ -34,6 +34,8 @@ interface Props {
   /** The answer was not understood last time — push the text field forward. */
   emphasiseTyping?: boolean;
   children?: React.ReactNode;
+  /** Whose turn it is: shown as a badge in that party's colour. */
+  speaker?: { name: string; party: PartyId };
 }
 
 export default function VoiceStep({
@@ -48,6 +50,7 @@ export default function VoiceStep({
   autoListen = true,
   emphasiseTyping,
   children,
+  speaker,
 }: Props) {
   const recorder = useRecorder();
   const { t } = useI18n();
@@ -156,27 +159,26 @@ export default function VoiceStep({
   const micState = busy || transcribing ? "thinking" : stt.listening ? "listening" : "idle";
 
   return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-      <p className="mb-6 text-speak font-semibold leading-snug" {...langProps(lang)}>
+    <section className="card animate-fade">
+      <div className="mb-5 flex items-center gap-3">
+        {speaker && <SpeakerBadge name={speaker.name} party={speaker.party} lang={lang} />}
+        <SpeakingWave on={tts.speaking} />
+      </div>
+
+      <p className="mb-8 text-[1.75rem] font-medium leading-[1.3] tracking-tight text-ink" {...langProps(lang)}>
         {prompt}
       </p>
 
-      {spoken === false && (
-        <p className="mb-4 text-sm text-stone-500">{t("noVoice")}</p>
-      )}
+      {spoken === false && <p className="mb-4 text-sm text-muted">{t("noVoice")}</p>}
 
-      <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-col items-center gap-1">
         <MicButton state={micState} disabled={!stt.supported} onClick={toggleMic} />
-        <button
-          type="button"
-          onClick={() => void tts.speak(prompt, lang)}
-          className="min-h-11 px-4 text-base text-teal-700 underline"
-        >
+        <button type="button" onClick={() => void tts.speak(prompt, lang)} className="btn-link">
           {t("sayAgain")}
         </button>
       </div>
 
-      <div className="mt-5">
+      <div className="mt-4">
         <TranscriptBox
           transcript={stt.transcript}
           interim={stt.interim}
@@ -184,11 +186,7 @@ export default function VoiceStep({
         />
       </div>
 
-      {stt.error && (
-        <p className="mt-3 rounded-xl bg-amber-100 px-4 py-2 text-base text-amber-900">
-          {stt.error}
-        </p>
-      )}
+      {stt.error && <p className="note-warn mt-3">{stt.error}</p>}
 
       {children}
 
@@ -205,5 +203,46 @@ export default function VoiceStep({
         }}
       />
     </section>
+  );
+}
+
+const NATIVE = Object.fromEntries(LANGUAGES.map((l) => [l.code, l.native])) as Record<Lang, string>;
+
+/** Whose turn it is: "A  Suresh · हिंदी". A is a filled square, B an outlined one. */
+export function SpeakerBadge({ name, party, lang }: { name: string; party: PartyId; lang: Lang }) {
+  const a = party === "a";
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2.5 text-sm">
+      <span
+        aria-hidden="true"
+        className={`grid h-6 w-6 shrink-0 place-items-center rounded font-mono text-xs font-medium ${
+          a ? "bg-ink text-paper" : "border border-ink text-ink"
+        }`}
+      >
+        {a ? "A" : "B"}
+      </span>
+      <span className="truncate font-medium text-ink" dir="auto">
+        {name}
+      </span>
+      <span className="text-muted">{NATIVE[lang]}</span>
+    </span>
+  );
+}
+
+/** A quiet wave at the end of the line while the prompt is being read aloud. */
+function SpeakingWave({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`ms-auto flex h-4 items-center gap-[3px] transition-opacity duration-500 ${on ? "opacity-100" : "opacity-0"}`}
+    >
+      {[0, 150, 300, 450].map((delay) => (
+        <span
+          key={delay}
+          className={`block h-4 w-[2px] rounded-full bg-muted ${on ? "animate-bar" : ""}`}
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   );
 }

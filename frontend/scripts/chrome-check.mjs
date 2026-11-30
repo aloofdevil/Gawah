@@ -697,7 +697,7 @@ try {
   // person would wait a moment too.
   const sealed = {
     qr: await page.evaluate(
-      "window.__g.wait(() => document.querySelector('svg'), 8000).then(() => true, () => false)",
+      "window.__g.wait(() => document.querySelector('[data-qr] svg'), 8000).then(() => true, () => false)",
     ),
     download: await page.evaluate(
       'window.__g.wait(() => window.__g.find("Download receipt"), 8000).then(() => true, () => false)',

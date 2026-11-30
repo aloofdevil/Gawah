@@ -3,7 +3,7 @@
 // someone who was handed a file and told "this is what you agreed to".
 
 import { useEffect, useState } from "react";
-import AppHeader from "../components/AppHeader";
+import AppHeader, { SealMark } from "../components/AppHeader";
 import Spinner from "../components/Spinner";
 import { getReceipt, verifyReceipt } from "../api";
 import { findField, showValue, useScenarios } from "../catalogue";
@@ -64,44 +64,59 @@ export default function Verify() {
   return (
     <div className="min-h-screen">
     <AppHeader verifyLink={false} />
-    <main className="mx-auto max-w-xl px-4 pb-16 pt-6 sm:px-5 sm:pt-8">
-      <h1 className="text-3xl font-bold tracking-tight text-teal-800">{t("verifyTitle")}</h1>
-      <p className="mt-1 text-base text-stone-500">{dealId ? t("verifyById") : t("verifyUpload")}</p>
+    <main className="mx-auto max-w-xl animate-fade px-4 pb-16 pt-8 sm:px-5 sm:pt-12">
+      <div className="flex items-center gap-4">
+        <SealMark sealed className="h-12 w-12 shrink-0" />
+        <div className="min-w-0">
+          <h1 className="text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl">{t("verifyTitle")}</h1>
+          <p className="mt-1 text-base leading-snug text-muted">{dealId ? t("verifyById") : t("verifyUpload")}</p>
+        </div>
+      </div>
 
       <label
-        className="mt-6 block cursor-pointer rounded-2xl border-2 border-dashed border-stone-300
-                   bg-white px-6 py-10 text-center text-lg text-stone-600"
+        className="group mt-8 flex cursor-pointer flex-col items-center gap-3 rounded-lg border border-dashed border-line
+                   bg-surface px-6 py-10 text-center text-lg text-muted transition-colors duration-300 hover:border-muted hover:bg-sunk"
       >
         <input type="file" accept="application/json,.json" onChange={onFile} className="hidden" />
+        <span
+          aria-hidden="true"
+          className="grid h-12 w-12 place-items-center text-muted transition-colors group-hover:text-ink"
+        >
+          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5M12 18v-6M9.5 14.5L12 12l2.5 2.5" />
+          </svg>
+        </span>
         {busy ? (
           <span className="inline-flex items-center gap-3">
             <Spinner /> {t("checking")}
           </span>
         ) : (
-          t("chooseFile")
+          <span className="font-medium text-ink">{t("chooseFile")}</span>
         )}
       </label>
 
-      {error && (
-        <p className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-base text-red-800">{error}</p>
-      )}
+      {error && <p className="note-bad mt-5">{error}</p>}
 
       {result && (
         <section
-          className={`mt-6 rounded-2xl p-6 ${
-            result.valid ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-900"
+          className={`mt-6 animate-fade rounded-lg border border-s-4 p-6 ${
+            result.valid ? "border-line border-s-good bg-good-soft text-good" : "border-line border-s-bad bg-bad-soft text-bad"
           }`}
         >
-          <h2 className="text-speak font-semibold">
+          <h2 className="flex items-center gap-3 text-speak font-semibold">
+            <svg viewBox="0 0 24 24" className="h-7 w-7 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {result.valid ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M6 6l12 12M18 6L6 18" />}
+            </svg>
             {result.valid ? t("untouched") : t("changed")}
           </h2>
-          <p className="mt-2 text-base">{result.reason}</p>
+          <p className="mt-2 text-base text-ink/80">{result.reason}</p>
 
           {result.changed_fields.length > 0 && (
             <div className="mt-4 -mx-2 overflow-x-auto px-2">
               <table className="w-full min-w-[20rem] text-left text-base">
                 <thead>
-                  <tr className="text-sm uppercase tracking-wide text-red-700">
+                  <tr className="text-sm font-semibold">
                     <th className="py-1 text-start">{t("colField")}</th>
                     <th className="py-1 text-start">{t("colSealed")}</th>
                     <th className="py-1 text-start">{t("colFile")}</th>
@@ -109,10 +124,10 @@ export default function Verify() {
                 </thead>
                 <tbody>
                   {result.changed_fields.map((change) => (
-                    <tr key={change.field} className="border-t border-red-200">
+                    <tr key={change.field} className="border-t border-bad/20 text-ink">
                       <td className="py-2 font-medium">{label(change.field)}</td>
                       <td className="py-2">{String(change.original_value)}</td>
-                      <td className="py-2 font-semibold">{String(change.receipt_value)}</td>
+                      <td className="py-2 font-semibold text-bad line-through decoration-2">{String(change.receipt_value)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -123,27 +138,27 @@ export default function Verify() {
       )}
 
       {receipt && (
-        <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5">
-          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">
+        <section className="card mt-6 animate-fade p-5">
+          <h3 className="mb-3 font-sans text-sm font-semibold text-muted">
             {t("verifyParties", {
               a: receipt.payload.parties.a.name,
               b: receipt.payload.parties.b.name,
               at: receipt.payload.sealed_at,
             })}
           </h3>
-          <dl className="grid grid-cols-2 gap-y-2 text-base">
+          <dl className="text-base">
             {Object.entries(receipt.payload.terms).map(([field, value]) => (
-              <div key={field} className="contents">
-                <dt className="text-stone-500">{label(field)}</dt>
+              <div key={field} className="grid grid-cols-2 gap-x-4 border-b border-line py-2">
+                <dt className="text-muted">{label(field)}</dt>
                 <dd className="font-medium">{showValue(findField(scenarios, field), value) || String(value)}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 break-all font-mono text-xs text-stone-500">{receipt.hash}</p>
+          <p className="mt-3 break-all font-mono text-xs text-muted">{receipt.hash}</p>
         </section>
       )}
 
-      <a href="/" className="mt-8 inline-flex min-h-11 items-center text-base text-teal-700 underline">
+      <a href="/" className="btn-link mt-8 px-0">
         {t("backHome")}
       </a>
     </main>

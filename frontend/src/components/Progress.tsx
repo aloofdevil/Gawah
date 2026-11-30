@@ -13,9 +13,17 @@ export default function Progress({ step }: { step: Step }) {
   const correcting = step === "CORRECTION";
 
   return (
-    <div className="mb-5">
+    <div className="mb-6">
+      <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-medium text-ink">{t(STEP_LABEL[step])}</span>
+        {step !== "STOPPED" && (
+          <span className={`whitespace-nowrap tabular-nums ${correcting ? "text-seal-ink" : "text-muted"}`}>
+            {correcting ? t("fixingTerm") : t("stepOf", { i: index + 1, n: total + 1 })}
+          </span>
+        )}
+      </div>
       <div
-        className="h-2 w-full overflow-hidden rounded-full bg-stone-200"
+        className="h-px w-full bg-line"
         role="progressbar"
         aria-valuenow={percent}
         aria-valuemin={0}
@@ -23,20 +31,10 @@ export default function Progress({ step }: { step: Step }) {
         aria-label={t("progressLabel")}
       >
         <div
-          className={`h-full rounded-full transition-all duration-300 ${
-            correcting ? "bg-amber-500" : "bg-teal-600"
-          }`}
-          style={{ width: `${percent}%` }}
+          className={`h-px transition-[width] duration-700 ease-out ${correcting ? "bg-seal" : "bg-ink"}`}
+          style={{ width: `${Math.max(percent, 2)}%` }}
         />
       </div>
-      <p className="mt-1 flex justify-between text-sm text-stone-500">
-        <span>{t(STEP_LABEL[step])}</span>
-        {step !== "STOPPED" && (
-          <span>
-            {correcting ? t("fixingTerm") : t("stepOf", { i: index + 1, n: total + 1 })}
-          </span>
-        )}
-      </p>
     </div>
   );
 }

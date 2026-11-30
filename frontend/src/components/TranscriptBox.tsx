@@ -14,11 +14,13 @@ export default function TranscriptBox({ transcript, interim, listening }: Props)
   return (
     <div
       aria-live="polite"
-      className="min-h-[4.5rem] rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-speak leading-relaxed"
+      className={`min-h-[4.5rem] border-s-2 bg-sunk px-4 py-3 text-speak leading-relaxed transition-colors duration-300 ${
+        listening ? "border-seal" : "border-line"
+      }`}
     >
       {transcript}
-      {interim && <span className="text-stone-400">{transcript ? " " : ""}{interim}</span>}
-      {empty && <span className="text-stone-400">…</span>}
+      {interim && <span className="text-muted">{transcript ? " " : ""}{interim}</span>}
+      {empty && <span className="inline-block animate-pulse text-muted">…</span>}
     </div>
   );
 }

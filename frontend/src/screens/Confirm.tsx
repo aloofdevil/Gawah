@@ -41,6 +41,7 @@ export default function Confirm({
       placeholder="haan"
       onSubmit={onAnswer}
       onAudio={onAudio}
+      speaker={{ name, party }}
     >
       {showButtons && <YesNoButtons lang={lang} busy={busy} onPick={onAnswer} />}
     </VoiceStep>

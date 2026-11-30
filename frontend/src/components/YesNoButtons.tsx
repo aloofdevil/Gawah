@@ -12,13 +12,12 @@ interface Props {
 
 export default function YesNoButtons({ lang, busy, onPick }: Props) {
   return (
-    <div className="mt-5 grid grid-cols-2 gap-3" {...langProps(lang)}>
+    <div className="mt-5 grid animate-fade grid-cols-2 gap-3" {...langProps(lang)}>
       <button
         type="button"
         disabled={busy}
         onClick={() => onPick(YES_TRANSCRIPT[lang])}
-        className="rounded-2xl bg-teal-700 px-4 py-5 text-speak font-semibold text-white
-                   disabled:bg-stone-300"
+        className="btn-primary min-h-16 px-4 py-5 text-speak"
       >
         {YES_FACE[lang]}
       </button>
@@ -26,8 +25,7 @@ export default function YesNoButtons({ lang, busy, onPick }: Props) {
         type="button"
         disabled={busy}
         onClick={() => onPick(NO_TRANSCRIPT[lang])}
-        className="rounded-2xl bg-stone-700 px-4 py-5 text-speak font-semibold text-white
-                   disabled:bg-stone-300"
+        className="btn-quiet min-h-16 px-4 py-5 text-speak"
       >
         {NO_FACE[lang]}
       </button>
