@@ -2,12 +2,112 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  Gawah is a witness, so it looks like a quiet official record: black ground,
+  off-white ink, hairline rules. One sealing-wax red is kept for the three
+  moments that matter: the mic is open, something is being corrected, the deal
+  is sealed. Nothing else is coloured.
+*/
 :root {
-  font-family: system-ui, "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif;
+  color-scheme: dark;
+  --paper: 9 9 10;
+  --surface: 16 16 18;
+  --sunk: 23 23 26;
+  --ink: 236 235 230;
+  --muted: 142 142 148;
+  --line: 40 40 44;
+  --brand: 236 235 230;
+  --brand-deep: 255 255 255;
+  --brand-soft: 30 30 34;
+  --brand-on: 9 9 10;
+  --seal: 226 84 52;
+  --seal-soft: 40 20 16;
+  --seal-ink: 242 150 126;
+  --good: 110 190 146;
+  --good-soft: 17 34 26;
+  --bad: 240 120 110;
+  --bad-soft: 42 18 18;
+  --warn: 220 180 110;
+  --warn-soft: 34 29 18;
 }
 
 html,
 body,
 #root {
   min-height: 100%;
+}
+
+body {
+  @apply bg-paper font-sans text-ink antialiased;
+  font-size: 17px;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+}
+
+::selection {
+  background: rgb(var(--seal) / 0.35);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--ink) / 0.7);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-line bg-surface p-6;
+  }
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-6 py-3 text-lg font-medium
+           transition-colors duration-200
+           disabled:cursor-not-allowed disabled:border-line disabled:bg-sunk disabled:text-muted;
+  }
+  .btn-primary {
+    @apply btn bg-ink text-paper hover:bg-white;
+  }
+  .btn-quiet {
+    @apply btn border border-line bg-transparent text-ink hover:border-muted hover:bg-sunk;
+  }
+  .btn-link {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 px-2 text-base text-muted
+           underline decoration-line underline-offset-4 transition-colors hover:text-ink hover:decoration-muted;
+  }
+  .field {
+    @apply w-full rounded-md border border-line bg-paper px-4 py-3 text-ink
+           transition-colors placeholder:text-muted/60 focus:border-muted focus:outline-none;
+  }
+  .note {
+    @apply rounded-md border-s-2 px-4 py-3 text-base;
+  }
+  .note-warn {
+    @apply note border-warn bg-warn-soft text-warn;
+  }
+  .note-bad {
+    @apply note border-bad bg-bad-soft text-bad;
+  }
+  .label {
+    @apply text-sm text-muted;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }

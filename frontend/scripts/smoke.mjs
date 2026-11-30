@@ -508,7 +508,7 @@ async function walk({ label, useMock, apiBase, voice, refuseConsent }) {
 
   expect("deal is sealed", text().includes("Sealed"));
   expect("whatsapp link present", Boolean(document.querySelector('a[href^="https://wa.me/"]')));
-  expect("qr code rendered", Boolean(document.querySelector("svg")));
+  expect("qr code rendered", Boolean(document.querySelector("[data-qr] svg")));
   expect("receipt can be downloaded", Boolean(buttonWith("Download receipt")));
 
   await React.act(async () => reactRoot.unmount());

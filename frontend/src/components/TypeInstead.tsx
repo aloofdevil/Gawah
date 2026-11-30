@@ -42,13 +42,13 @@ export default function TypeInstead({
     <div
       className={
         emphasise
-          ? "mt-6 space-y-3 rounded-2xl bg-amber-50 p-4 ring-2 ring-amber-300"
-          : "mt-6 space-y-3 border-t border-stone-200 pt-5"
+          ? "mt-6 space-y-3 border-s-2 border-warn bg-warn-soft p-4"
+          : "mt-6 space-y-3 border-t border-line pt-5"
       }
     >
       <p
-        className={`text-base font-medium ${
-          emphasise ? "text-amber-900" : "text-stone-600"
+        className={`text-sm ${
+          emphasise ? "text-warn" : "text-muted"
         }`}
       >
         {emphasise ? t("typeRetry") : noSpeech ? t("typeAnswer") : t("typeInstead")}
@@ -61,8 +61,7 @@ export default function TypeInstead({
           placeholder={placeholder}
           dir="auto"
           onChange={(event) => setValue(event.target.value)}
-          className="w-full rounded-xl border border-stone-300 px-4 py-3 text-speak
-                     focus:border-teal-600 focus:outline-none"
+          className="field text-speak"
         />
       ) : (
         <input
@@ -74,16 +73,14 @@ export default function TypeInstead({
           onKeyDown={(event) => {
             if (event.key === "Enter") submit();
           }}
-          className="w-full rounded-xl border border-stone-300 px-4 py-4 text-speak
-                     focus:border-teal-600 focus:outline-none"
+          className="field py-4 text-speak"
         />
       )}
       <button
         type="button"
         onClick={submit}
         disabled={busy || value.trim().length === 0}
-        className="w-full rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white
-                   disabled:bg-stone-300 disabled:text-stone-500"
+        className="btn-primary w-full py-4"
       >
         {busy ? <Spinner /> : t("send")}
       </button>

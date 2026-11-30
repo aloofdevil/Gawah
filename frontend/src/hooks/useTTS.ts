@@ -172,46 +172,53 @@ function probeFreshFrame(): Promise<void> {
 // 2. They stop on their own about 15 s into one utterance, which a readback
 //    reaches. Now long text is spoken a sentence at a time.
 //
+// Reported later in Tamil and Telugu: the first sentence or two, then the voice
+// stopped mid-line. Pieces used to be packed together up to 160 characters, and
+// those scripts take far longer to say per character than Hindi (long,
+// agglutinated words; the Tamil readback's first piece was 146 characters), so
+// one packed piece ran past the ~15 s limit. Now every sentence is its own
+// utterance, nothing is packed, and a sentence longer than MAX_PIECE is split at
+// its commas first — about 10 s of speech at most in any of the 11 languages.
+//
 // And a speak() that a newer cancel() has overtaken while it waited must not
 // start talking afterwards: `generation` counts cancels, and a call that sees
 // it change gives up quietly.
 
 const AFTER_CANCEL_MS = 250;
-const MAX_PIECE = 160;
+const MAX_PIECE = 100;
 let generation = 0;
 let lastCancel = 0;
 /** Utterances Chrome is speaking. Held so they are not collected mid-sentence. */
 const inFlight = new Set<SpeechSynthesisUtterance>();
 
-/** Split text where a voice would pause anyway: sentences, then commas, then words. */
+/**
+ * Split text where a voice would pause anyway: one utterance per sentence. A
+ * sentence over `max` characters is split at its commas (clauses of the same
+ * sentence packed back up to `max`, so it does not stutter), then between
+ * words. Separate sentences are never packed together: a short utterance is
+ * what keeps a slow script under Chrome's ~15 s limit.
+ */
 export function piecesForSpeech(text: string, max = MAX_PIECE): string[] {
   const split = (part: string, marks: RegExp): string[] =>
     part.split(marks).map((x) => x.trim()).filter(Boolean);
   const out: string[] = [];
-  const push = (piece: string) => {
-    const last = out.at(-1);
-    if (last !== undefined && last.length + 1 + piece.length <= max) out[out.length - 1] = `${last} ${piece}`;
-    else out.push(piece);
-  };
   for (const sentence of split(text, /(?<=[.!?\u0964\u0965])\s+|\n+/)) {
     if (sentence.length <= max) {
-      push(sentence);
+      out.push(sentence);
       continue;
     }
+    let line = "";
+    const add = (part: string) => {
+      if (line && line.length + 1 + part.length > max) {
+        out.push(line);
+        line = part;
+      } else line = line ? `${line} ${part}` : part;
+    };
     for (const clause of split(sentence, /(?<=[,;:])\s+/)) {
-      if (clause.length <= max) {
-        push(clause);
-        continue;
-      }
-      let line = "";
-      for (const word of clause.split(/\s+/)) {
-        if (line && line.length + 1 + word.length > max) {
-          push(line);
-          line = word;
-        } else line = line ? `${line} ${word}` : word;
-      }
-      if (line) push(line);
+      if (clause.length <= max) add(clause);
+      else for (const word of clause.split(/\s+/)) add(word);
     }
+    if (line) out.push(line);
   }
   return out;
 }

@@ -7,6 +7,7 @@ import Spinner from "../components/Spinner";
 import type { UseTTS } from "../hooks/useTTS";
 import { useI18n } from "../i18n";
 import { langProps } from "../i18n/languages";
+import { SpeakerBadge } from "../components/VoiceStep";
 import type { Deal, PartyId, ReadbackResponse } from "../types";
 
 interface Props {
@@ -36,34 +37,44 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
   }, [readback]);
 
   return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-      <h2 className="mb-4 text-base font-semibold uppercase tracking-wide text-stone-500">
-        {t("readbackTo", { name })}
-      </h2>
+    <section className="card animate-fade">
+      <div className="mb-5 flex items-center gap-3">
+        <SpeakerBadge name={name} party={party} lang={deal.parties[party].lang} />
+        {tts.speaking && (
+          <span className="ms-auto flex h-4 items-center gap-[3px]" aria-hidden="true">
+            {[0, 150, 300, 450].map((d) => (
+              <span key={d} className="block h-4 w-[2px] animate-bar rounded-full bg-muted" style={{ animationDelay: `${d}ms` }} />
+            ))}
+          </span>
+        )}
+      </div>
+      <h2 className="label mb-3">{t("readbackTo", { name })}</h2>
 
       {readback ? (
-        <p className="text-speak leading-relaxed" {...langProps(readback.lang)}>
+        <p
+          className="animate-fade border-s-2 border-ink ps-5 text-speak leading-relaxed text-ink"
+          {...langProps(readback.lang)}
+        >
           {readback.text}
         </p>
       ) : (
-        <p className="flex items-center gap-3 text-lg text-stone-500">
+        <p className="flex items-center gap-3 text-lg text-muted">
           <Spinner /> {t("readbackLoading", { name })}
         </p>
       )}
 
       {spoken === false && (
-        <p className="mt-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <p className="note-warn mt-4 text-sm">
           {t("noVoiceFor", { name })}
         </p>
       )}
 
-      <div className="mt-6 space-y-3">
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
         <button
           type="button"
           disabled={!readback}
           onClick={() => readback && void tts.speak(readback.text, readback.lang)}
-          className="w-full rounded-2xl border border-teal-700 px-6 py-4 text-lg text-teal-800
-                     disabled:border-stone-300 disabled:text-stone-400"
+          className="btn-quiet w-full py-4"
         >
           {t("sayAgain")}
         </button>
@@ -71,8 +82,7 @@ export default function Readback({ deal, party, readback, tts, onDone }: Props) 
           type="button"
           disabled={!readback}
           onClick={onDone}
-          className="w-full rounded-2xl bg-teal-700 px-6 py-4 text-lg font-semibold text-white
-                     disabled:bg-stone-300"
+          className="btn-primary w-full py-4"
         >
           {t("hasHeard", { name })}
         </button>
